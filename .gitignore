@@ -1,0 +1,21 @@
+# Python / uv
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Données (trop lourdes pour git)
+data/*
+!data/.gitkeep
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

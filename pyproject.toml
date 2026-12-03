@@ -1,0 +1,26 @@
+[project]
+name = "polymarket-ml"
+version = "0.1.0"
+description = "Machine learning sur les données de marchés de prédiction (Polymarket)"
+readme = "README.md"
+authors = [
+    { name = "charlored4", email = "chred4@ulaval.ca" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "duckdb>=2.0.1",
+    "huggingface-hub>=2.5.0",
+    "jupyter>=1.1.1",
+    "matplotlib>=3.11.2",
+    "pandas>=3.1.2",
+    "pyarrow>=26.0.1",
+    "requests>=2.34.2",
+    "tqdm>=4.70.1",
+]
+
+[project.scripts]
+polymarket-ml = "polymarket_ml:main"
+
+[build-system]
+requires = ["uv_build>=0.13.12,<0.14.0"]
+build-backend = "uv_build"
