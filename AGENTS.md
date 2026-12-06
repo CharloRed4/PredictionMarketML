@@ -30,11 +30,13 @@ Existe réellement :
 ├── src/polymarket_ml/__init__.py   # seulement main() qui affiche « Hello »
 ├── src/polymarket_ml/config.py     # chemins et paramètres du pipeline (module partagé)
 ├── src/polymarket_ml/ingestion.py  # téléchargement + filtrage des marchés + extraction des transactions
-└── tests/test_ingestion.py         # calcul de y depuis outcome_prices
+├── src/polymarket_ml/snapshots.py  # instantanés + variables → data/processed/dataset.parquet
+├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
+└── tests/test_snapshots.py         # anti-fuite des instantanés
 ```
 
-Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (instantanés,
-modèles, backtest), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (modèles,
+backtest), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
@@ -55,6 +57,7 @@ uv run ruff format .          # formatage
 uv run pytest                 # tests
 uv run python -m polymarket_ml.ingestion          # échantillon (mois SAMPLE_MONTH de config.py)
 uv run python -m polymarket_ml.ingestion --full   # tous les marchés
+uv run python -m polymarket_ml.snapshots          # table du modèle (échantillon ; --full pour tout)
 # --force : recalcule les sorties existantes
 ```
 
@@ -77,20 +80,38 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   - `quant.parquet` (45 Go, 1 266 885 845 transactions) : prix déjà ramené au token1 (OUI) ; `timestamp` (s, UTC),
     `market_id`, `event_id`, `price`, `usd_amount`, `token_amount`, `side`.
   - Les Parquet n'ont pas de statistiques de colonnes : aucun saut de bloc, toute requête lit les colonnes en entier.
+- Catégories : `TimeSeventeen/Polymarket-v1` (couches `daily_aligned/` et `daily_aligned_multi/`, 2 105 fichiers, ~17 Go,
+  téléchargées dans `data/raw/timeseventeen/`). Seule la correspondance `condition_id` → `category_refined` est gardée, dans
+  `data/raw/categories.parquet`, puis jointe aux marchés par `condition_id` (même format dans les deux datasets).
+  Ce dataset s'arrête au 2026-04-28 : les marchés plus récents ont `category` nulle. Décision d'équipe
+  (2026-12-06) : SII reste la source principale ; les issues #6 à #10 qui décrivent TimeSeventeen sont à mettre à jour.
 - Critères retenus par l'équipe (2026-12-06) : `closed = 1` ; `answer1 = 'Yes'` et `answer2 = 'No'` seulement ;
   multi-issues (`neg_risk = 1`) gardés, marqués `market_type = 'multi'` ; `y` = 1 si prix final OUI ≥ 0,99,
   0 si ≤ 0,01, sinon marché exclu (0,5/0,5 = annulé) ; pré-filtre `volume` total ≥ 1 000 $ (la vraie sélection
   se fera sur le volume avant l'instantané).
 - Sorties de `ingestion.py` dans `data/` (suffixe `_sample_<mois>` en mode échantillon) :
   - `markets_filtered.parquet` : `market_id`, `event_id`, `question`, `created_at`, `end_date`, `market_type`,
-    `volume_total_usd`, `y`.
+    `volume_total_usd`, `category` (nulle si inconnue), `y`.
   - `trades_filtered.parquet` : toutes les transactions de ces marchés, y compris après l'instantané (nécessaire
     pour trouver la vraie date de fermeture) : `market_id`, `trade_ts` (UTC), `price` (OUI), `usd_amount`, `side`.
-- Source secondaire : API Gamma de Polymarket (catégories, métadonnées manquantes).
+- Extraction complète (2026-12-06) : 370 217 marchés, 261 968 749 transactions (1,4 Go), du 2022-11-21 au
+  2026-10-04. Contrôle qualité :
+  - 2 875 marchés sans transaction : ils sont antérieurs à novembre 2022, avant le début de `quant.parquet` ;
+  - dernier prix cohérent avec `y` pour 99,7 % des NON et 98,9 % des OUI ;
+  - 7,9 % des marchés ont leur dernière transaction plus de 7 j avant `end_date` (fermeture anticipée) ;
+  - seuls 22,8 % des marchés ont plus de 7 j entre première et dernière transaction ;
+  - 2 % des transactions ont `usd_amount = 0` (prix moyen 0,08) : à ignorer pour le calcul des prix ;
+  - aucun jour sans transaction ;
+  - `category` est renseignée pour 47,5 % des marchés seulement : ~100 % de 2023 à avril 2026, ~10 % après.
+- Source tertiaire possible : API Gamma de Polymarket (catégories des marchés après le 2026-04-28).
 - Volume trop gros pour la mémoire : **ne jamais charger le dataset complet**. Filtrer d'abord avec DuckDB
   directement sur les Parquet (projection de colonnes + filtres poussés), puis écrire le résultat en Parquet dans `data/`.
-- Non fixés : vraie date de fermeture (dernière transaction proposée), horizon d'instantané (7 jours proposé),
-  seuil de volume avant instantané, liste finale des variables.
+- Instantanés (`snapshots.py`, 2026-12-06) : `snapshot_ts = end_date − 7 j` (date prévue, connue d'avance) ;
+  `close_ts` = dernière transaction ; marché exclu s'il est déjà fermé à l'instantané ou s'il n'a aucune transaction
+  avant. Transactions à 0 $ ignorées. Fenêtre « récente » = 7 j avant l'instantané (`FEATURE_WINDOW_DAYS`).
+  Résultat complet : 64 195 marchés sur 47 mois (`category` nulle pour 32 %, `volatility_recent` pour 17 %,
+  `spread_est` pour 27 % : valeurs indéfinies, laissées nulles).
+- Non fixés : seuil de volume avant instantané, traitement des nulls, regroupement des catégories.
 
 ## Pipeline visé
 
@@ -108,21 +129,21 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
 6. **Analyse** : courbes de capital avant/après coûts, sensibilité au seuil et au spread, analyse par catégorie,
    importance des variables.
 
-### Contrat de la table d'instantanés (proposé, à valider par l'équipe)
+### Contrat de la table d'instantanés (`data/processed/dataset.parquet`)
 
 Une ligne par marché. Toute probabilité est du point de vue du OUI.
 
 | Colonne | Sens |
 |---|---|
 | `market_id`, `event_id` | identifiants (event_id sert au découpage temporel) |
-| `snapshot_ts`, `close_ts` | instant de l'instantané, vraie date de fermeture |
+| `snapshot_ts`, `close_ts` | instantané (`end_date` − 7 j), vraie fermeture (dernière transaction ; pas une variable) |
 | `price_last`, `logit_price` | dernier prix OUI avant l'instantané et son logit |
-| `volume_recent`, `n_trades_recent` | activité récente (fenêtre à définir) |
-| `time_to_close_days` | temps restant |
-| `volatility_recent` | volatilité récente du prix |
+| `volume_recent`, `n_trades_recent` | volume ($) et nombre de transactions des 7 j avant l'instantané (0 si aucune) |
+| `volatility_recent` | écart-type des variations de prix entre transactions, 7 j (nulle si < 3 transactions) |
+| `market_age_days` | jours entre la première transaction et l'instantané |
 | `market_type` | binaire simple / multi-issues |
 | `category` | catégorie (one-hot au moment de la modélisation) |
-| `spread_est` | écart achat/vente estimé |
+| `spread_est` | moyenne des prix BUY − moyenne des prix SELL (sens du preneur), 7 j ; nulle si un côté manque |
 | `y` | cible : 1 si résolu OUI |
 
 Si l'équipe modifie ce contrat, mettre ce tableau à jour dans le même commit.
