@@ -22,16 +22,19 @@ Existe réellement :
 ├── pyproject.toml            # package polymarket-ml, build uv_build, requires-python >=3.13
 ├── uv.lock                   # versions figées, à commiter avec pyproject.toml
 ├── .python-version           # 3.13
-├── README.md                 # installation uv, aucune instruction de reproduction encore
-├── data/.gitkeep             # data/* ignoré par git
+├── README.md                 # installation uv, commandes d'ingestion des données
+├── data/.gitkeep             # data/* ignoré par git (contenu : voir section Données)
 ├── figures/.gitkeep
 ├── docs/proposition-projet.md   # proposition de projet
 ├── AGENTS.md                 # ce fichier ; CLAUDE.md contient seulement @AGENTS.md
-└── src/polymarket_ml/__init__.py   # seulement main() qui affiche « Hello »
+├── src/polymarket_ml/__init__.py   # seulement main() qui affiche « Hello »
+├── src/polymarket_ml/config.py     # chemins et paramètres du pipeline (module partagé)
+├── src/polymarket_ml/ingestion.py  # téléchargement + filtrage des marchés + extraction des transactions
+└── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ```
 
-Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (ingestion, instantanés,
-modèles, backtest), tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (instantanés,
+modèles, backtest), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
@@ -49,26 +52,45 @@ uv run python <script.py>
 uv add <paquet>               # jamais pip install ; commiter pyproject.toml + uv.lock ensemble
 uv run ruff check .           # lint
 uv run ruff format .          # formatage
-uv run pytest                 # tests (aucun test encore : code de sortie 5 « no tests ran »)
+uv run pytest                 # tests
+uv run python -m polymarket_ml.ingestion          # échantillon (mois SAMPLE_MONTH de config.py)
+uv run python -m polymarket_ml.ingestion --full   # tous les marchés
+# --force : recalcule les sorties existantes
 ```
 
 Installée mais pas testée ici : `uv run jupyter lab`.
 
-À compléter quand ça existera : téléchargement/filtrage des données, construction des instantanés,
+À compléter quand ça existera : construction des instantanés,
 entraînement, backtest, génération des figures. Chaque nouvelle étape doit avoir une commande
 documentée ici et dans le README (la reproductibilité depuis le README est évaluée).
 
-## Données — à définir
+## Données
 
-Rien n'est fixé. **Ne pas inventer de schéma, de colonnes ni de critères de filtrage** : demander à l'équipe.
+**Ne pas inventer de schéma, de colonnes ni de critères de filtrage** : demander à l'équipe.
 
-- Source principale : `Polymarket_data` sur HuggingFace (≈ 1,27 G transactions, ≈ 4 M marchés, nov. 2022 → oct. 2026).
-  Identifiant exact du dataset et schéma des fichiers : à confirmer.
+- Source principale : `SII-WANGZJ/Polymarket_data` sur HuggingFace (version du 2026-10-05, données jusqu'au
+  2026-10-04 23:59:59 UTC). Schéma complet dans le README du dataset. Deux fichiers utilisés, téléchargés dans
+  `data/raw/` par `ingestion.py` :
+  - `markets.parquet` (0,5 Go, 4 049 900 marchés) : une ligne par marché ; `id`, `event_id`, `question`,
+    `answer1`/`answer2`, `closed`, `outcome_prices` (prix finaux `[token1, token2]`), `volume` (total à vie),
+    `created_at`, `end_date` (date prévue, pas la vraie fermeture), `neg_risk` (1 = morceau d'un multi-issues).
+  - `quant.parquet` (45 Go, 1 266 885 845 transactions) : prix déjà ramené au token1 (OUI) ; `timestamp` (s, UTC),
+    `market_id`, `event_id`, `price`, `usd_amount`, `token_amount`, `side`.
+  - Les Parquet n'ont pas de statistiques de colonnes : aucun saut de bloc, toute requête lit les colonnes en entier.
+- Critères retenus par l'équipe (2026-12-06) : `closed = 1` ; `answer1 = 'Yes'` et `answer2 = 'No'` seulement ;
+  multi-issues (`neg_risk = 1`) gardés, marqués `market_type = 'multi'` ; `y` = 1 si prix final OUI ≥ 0,99,
+  0 si ≤ 0,01, sinon marché exclu (0,5/0,5 = annulé) ; pré-filtre `volume` total ≥ 1 000 $ (la vraie sélection
+  se fera sur le volume avant l'instantané).
+- Sorties de `ingestion.py` dans `data/` (suffixe `_sample_<mois>` en mode échantillon) :
+  - `markets_filtered.parquet` : `market_id`, `event_id`, `question`, `created_at`, `end_date`, `market_type`,
+    `volume_total_usd`, `y`.
+  - `trades_filtered.parquet` : toutes les transactions de ces marchés, y compris après l'instantané (nécessaire
+    pour trouver la vraie date de fermeture) : `market_id`, `trade_ts` (UTC), `price` (OUI), `usd_amount`, `side`.
 - Source secondaire : API Gamma de Polymarket (catégories, métadonnées manquantes).
 - Volume trop gros pour la mémoire : **ne jamais charger le dataset complet**. Filtrer d'abord avec DuckDB
   directement sur les Parquet (projection de colonnes + filtres poussés), puis écrire le résultat en Parquet dans `data/`.
-- Non fixés : schéma exact, critères de sélection des marchés, horizon d'instantané (7 jours proposé),
-  liste finale des variables.
+- Non fixés : vraie date de fermeture (dernière transaction proposée), horizon d'instantané (7 jours proposé),
+  seuil de volume avant instantané, liste finale des variables.
 
 ## Pipeline visé
 
@@ -181,6 +203,8 @@ Ces règles sont impératives. En cas de doute ou de conflit avec une demande, p
   `uv run ruff format <fichiers>` puis `uv run ruff check --fix <fichiers>`, puis corriger les avertissements
   restants. Pas de règle désactivée ni de `# noqa` sans justification.
 - Noms explicites, pas d'abréviations obscures.
+- Pas de boucles en une ligne (compréhensions de liste, de dict, d'ensemble, expressions génératrices) :
+  écrire une boucle `for` explicite, plus lisible.
 - Code, identifiants et docstrings en anglais ; échanges avec l'équipe en français.
 
 ### Pas de slop
@@ -208,6 +232,8 @@ Ces règles sont impératives. En cas de doute ou de conflit avec une demande, p
 - pytest pour la logique critique seulement, pas de tests de volume : conversion OUI/NON, construction des
   instantanés (anti-fuite), découpage walk-forward (aucun chevauchement temporel, événements non coupés),
   gain d'un pari sur un exemple calculé à la main.
+- Noms des tests en Given/When/Then : `test_given_<contexte>_when_<action>_then_<résultat attendu>`
+  (ex. `test_given_no_clear_winner_when_converting_outcome_then_returns_none`).
 
 ### Rigueur ML
 - Toute séparation entraînement/test est temporelle et respecte les événements. Jamais de `train_test_split`.

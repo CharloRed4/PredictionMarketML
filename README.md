@@ -49,6 +49,26 @@ uv run ruff format .        # formatage
 
 Dans VS Code, choisis l'interpréteur `.venv` (`Ctrl+Shift+P` → *Python: Select Interpreter*) pour que les notebooks et l'autocomplétion utilisent le bon environnement.
 
+## Données
+
+Le pipeline part du dataset HuggingFace [`SII-WANGZJ/Polymarket_data`](https://huggingface.co/datasets/SII-WANGZJ/Polymarket_data).
+
+```bash
+uv run python -m polymarket_ml.ingestion          # échantillon : un mois (SAMPLE_MONTH dans config.py)
+uv run python -m polymarket_ml.ingestion --full   # tous les marchés
+uv run python -m polymarket_ml.ingestion --force  # recalcule les fichiers déjà produits
+```
+
+La première exécution télécharge `markets.parquet` (0,5 Go) et `quant.parquet` (45 Go) dans `data/raw/`
+(environ 40 min à 20 Mo/s ; prévoir 50 Go libres). Le script filtre ensuite les marchés OUI/NON résolus et
+extrait leurs transactions avec DuckDB, sans charger le gros fichier en mémoire :
+
+- `data/markets_filtered.parquet` : une ligne par marché, avec la cible `y` (1 si le OUI a gagné) ;
+- `data/trades_filtered.parquet` : les transactions de ces marchés, prix du point de vue du OUI.
+
+Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
+`src/polymarket_ml/config.py`.
+
 ## Ajouter / retirer une dépendance
 
 ```bash
@@ -68,6 +88,7 @@ Après un `git pull` qui modifie les dépendances, relancez `uv sync`.
 ├── docs/
 ├── figures/           # graphiques générés
 ├── src/polymarket_ml/ # code du package
+├── tests/             # tests pytest
 ├── AGENTS.md          # règles et contexte pour les agents IA (CLAUDE.md y renvoie)
 ├── pyproject.toml     # métadonnées et dépendances
 └── uv.lock            # versions exactes (à commiter)
