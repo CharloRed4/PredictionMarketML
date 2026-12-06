@@ -5,7 +5,7 @@ Langue du projet : français (code et identifiants en anglais).
 
 ## Aperçu
 
-Projet de session en apprentissage automatique (équipe de 4) :
+Projet de session en apprentissage automatique:
 « Quand la machine bat les foules : exploiter les biais de calibration des marchés de prédiction ».
 
 - Un contrat OUI Polymarket paie 1 $ si l'événement arrive, 0 $ sinon : son prix ∈ [0,1] est la probabilité du marché.
@@ -17,7 +17,7 @@ Projet de session en apprentissage automatique (équipe de 4) :
 
 Existe réellement :
 
-```
+```txt
 .
 ├── pyproject.toml            # package polymarket-ml, build uv_build, requires-python >=3.13
 ├── uv.lock                   # versions figées, à commiter avec pyproject.toml
@@ -130,10 +130,6 @@ Ensuite seulement : autres variables, k-PPV, PMC, analyses de sensibilité.
 Échéances :
 - **Lundi 14 décembre 2026, midi** : remise de l'affiche PDF + tout le code source (lecture et prétraitement des
   données inclus). Résultats reproductibles depuis le README.
-- **16-17 décembre 2026** : présentation par affiche.
-
-Barème (/20) : problématique et approche 6 · méthodologie expérimentale 4 · performance et analyse 6 ·
-affiche et présentation 4.
 
 ## Règles pour les agents
 
@@ -227,7 +223,12 @@ Ces règles sont impératives. En cas de doute ou de conflit avec une demande, p
 ### Travail en équipe
 - Quatre personnes travaillent en parallèle, chacune avec son agent. Rester dans les fichiers nécessaires à la
   tâche. Toucher un module partagé (config, contrat de données, style des figures) : le signaler avant.
-- Ne pas modifier AGENTS.md ni CLAUDE.md sans demande.
+- Documentation toujours à jour : une tâche qui rend README.md ou AGENTS.md inexact (dossier ou module créé,
+  commande ajoutée, dépendance, schéma des données, contrat) met à jour la documentation dans la même tâche,
+  et le compte rendu le mentionne.
+- Dans AGENTS.md, cette mise à jour touche seulement les sections factuelles (État du repo, Commandes, Données,
+  contrat ; un changement de contrat est signalé explicitement). Les règles d'AGENTS.md et CLAUDE.md ne
+  changent que sur demande.
 - Ne pas modifier le notebook d'un coéquipier : créer le sien. Pas de grosses sorties (images, tableaux)
   enregistrées dans les notebooks.
 
