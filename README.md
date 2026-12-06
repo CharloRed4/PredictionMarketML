@@ -65,7 +65,7 @@ Après un `git pull` qui modifie les dépendances, relancez `uv sync`.
 ```txt
 .
 ├── data/              # données brutes / intermédiaires (non versionnées)
-├── docs/              # proposition de projet
+├── docs/
 ├── figures/           # graphiques générés
 ├── src/polymarket_ml/ # code du package
 ├── AGENTS.md          # règles et contexte pour les agents IA (CLAUDE.md y renvoie)

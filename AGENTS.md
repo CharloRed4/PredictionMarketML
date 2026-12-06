@@ -13,7 +13,7 @@ Projet de session en apprentissage automatique (équipe de 4) :
 - Question 2 : un modèle qui corrige ces probabilités mène-t-il à une stratégie de pari rentable en simulation, **après coûts de transaction** ?
 - Un résultat négatif bien analysé est une conclusion valable. Ne jamais forcer un résultat positif.
 
-## État du repo (vérifié le 2026-12-05)
+## État du repo (vérifié le 2026-12-06)
 
 Existe réellement :
 
@@ -25,7 +25,8 @@ Existe réellement :
 ├── README.md                 # installation uv, aucune instruction de reproduction encore
 ├── data/.gitkeep             # data/* ignoré par git
 ├── figures/.gitkeep
-├── docs/proposition-projet.md   # proposition de projet (non commitée au 2026-12-06)
+├── docs/proposition-projet.md   # proposition de projet
+├── AGENTS.md                 # ce fichier ; CLAUDE.md contient seulement @AGENTS.md
 └── src/polymarket_ml/__init__.py   # seulement main() qui affiche « Hello »
 ```
 
@@ -33,7 +34,7 @@ Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarke
 modèles, backtest), tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
-Dev : ruff (groupe `dev`). **Absent** : pytest.
+Dev (groupe `dev`) : ruff, pytest.
 **Pas de PyTorch** (décision d'équipe) : le PMC se fait avec `sklearn.neural_network.MLPClassifier`, dans un
 `Pipeline` comme les autres modèles. Ne pas ajouter PyTorch sans accord de l'équipe.
 
@@ -48,12 +49,13 @@ uv run python <script.py>
 uv add <paquet>               # jamais pip install ; commiter pyproject.toml + uv.lock ensemble
 uv run ruff check .           # lint
 uv run ruff format .          # formatage
+uv run pytest                 # tests (aucun test encore : code de sortie 5 « no tests ran »)
 ```
 
 Installée mais pas testée ici : `uv run jupyter lab`.
 
 À compléter quand ça existera : téléchargement/filtrage des données, construction des instantanés,
-entraînement, backtest, génération des figures, tests. Chaque nouvelle étape doit avoir une commande
+entraînement, backtest, génération des figures. Chaque nouvelle étape doit avoir une commande
 documentée ici et dans le README (la reproductibilité depuis le README est évaluée).
 
 ## Données — à définir
