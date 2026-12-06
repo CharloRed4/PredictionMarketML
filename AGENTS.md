@@ -1,0 +1,237 @@
+# AGENTS.md
+
+Référence pour tout agent qui travaille sur ce repo. À relire à chaque session.
+Langue du projet : français (code et identifiants en anglais).
+
+## Aperçu
+
+Projet de session en apprentissage automatique (équipe de 4) :
+« Quand la machine bat les foules : exploiter les biais de calibration des marchés de prédiction ».
+
+- Un contrat OUI Polymarket paie 1 $ si l'événement arrive, 0 $ sinon : son prix ∈ [0,1] est la probabilité du marché.
+- Question 1 : ces prix sont-ils calibrés une semaine avant la fermeture ? Biais favori/longshot (longshots surévalués, favoris sous-évalués) ?
+- Question 2 : un modèle qui corrige ces probabilités mène-t-il à une stratégie de pari rentable en simulation, **après coûts de transaction** ?
+- Un résultat négatif bien analysé est une conclusion valable. Ne jamais forcer un résultat positif.
+
+## État du repo (vérifié le 2026-12-05)
+
+Existe réellement :
+
+```
+.
+├── pyproject.toml            # package polymarket-ml, build uv_build, requires-python >=3.13
+├── uv.lock                   # versions figées, à commiter avec pyproject.toml
+├── .python-version           # 3.13
+├── README.md                 # installation uv, aucune instruction de reproduction encore
+├── data/.gitkeep             # data/* ignoré par git
+├── figures/.gitkeep
+├── docs/proposition-projet.md   # proposition de projet (non commitée au 2026-12-06)
+└── src/polymarket_ml/__init__.py   # seulement main() qui affiche « Hello »
+```
+
+Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (ingestion, instantanés,
+modèles, backtest), tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+
+Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
+Dev : ruff (groupe `dev`). **Absent** : pytest.
+**Pas de PyTorch** (décision d'équipe) : le PMC se fait avec `sklearn.neural_network.MLPClassifier`, dans un
+`Pipeline` comme les autres modèles. Ne pas ajouter PyTorch sans accord de l'équipe.
+
+## Commandes
+
+Vérifiées :
+
+```bash
+uv sync                       # crée .venv/ selon uv.lock
+uv run polymarket-ml          # point d'entrée (placeholder pour l'instant)
+uv run python <script.py>
+uv add <paquet>               # jamais pip install ; commiter pyproject.toml + uv.lock ensemble
+uv run ruff check .           # lint
+uv run ruff format .          # formatage
+```
+
+Installée mais pas testée ici : `uv run jupyter lab`.
+
+À compléter quand ça existera : téléchargement/filtrage des données, construction des instantanés,
+entraînement, backtest, génération des figures, tests. Chaque nouvelle étape doit avoir une commande
+documentée ici et dans le README (la reproductibilité depuis le README est évaluée).
+
+## Données — à définir
+
+Rien n'est fixé. **Ne pas inventer de schéma, de colonnes ni de critères de filtrage** : demander à l'équipe.
+
+- Source principale : `Polymarket_data` sur HuggingFace (≈ 1,27 G transactions, ≈ 4 M marchés, nov. 2022 → oct. 2026).
+  Identifiant exact du dataset et schéma des fichiers : à confirmer.
+- Source secondaire : API Gamma de Polymarket (catégories, métadonnées manquantes).
+- Volume trop gros pour la mémoire : **ne jamais charger le dataset complet**. Filtrer d'abord avec DuckDB
+  directement sur les Parquet (projection de colonnes + filtres poussés), puis écrire le résultat en Parquet dans `data/`.
+- Non fixés : schéma exact, critères de sélection des marchés, horizon d'instantané (7 jours proposé),
+  liste finale des variables.
+
+## Pipeline visé
+
+1. **Ingestion** : filtrer les marchés → extraire leurs transactions → Parquet local dans `data/`.
+2. **Instantanés** : par marché, garder seulement les transactions avant `t_fermeture − 7 j`. Une ligne par marché.
+3. **Calibration du marché brut** : courbes de calibration (globale, par catégorie, par volume, IC bootstrap),
+   Brier, log-loss. C'est la référence à battre.
+4. **Modèles de P(OUI | x)** en walk-forward mensuel : entraînement < M−1, validation M−1, test M.
+   Régression logistique (prix seul = recalibration, puis toutes les variables), k-PPV, PMC (`MLPClassifier`, `early_stopping=True`, petite grille).
+   Recherche en grille sur la période de validation seulement.
+5. **Backtest** : décision bayésienne avec rejet (acheter OUI / acheter NON / ne rien faire).
+   Prix d'achat = prix + demi-écart + frais. Parier seulement si gain espéré > seuil ; mise en Kelly fractionnel.
+   Capital immobilisé jusqu'à la résolution. Références : toujours favori, toujours longshot, recalibration prix seul.
+   Métriques : rendement annualisé, Sharpe, perte maximale.
+6. **Analyse** : courbes de capital avant/après coûts, sensibilité au seuil et au spread, analyse par catégorie,
+   importance des variables.
+
+### Contrat de la table d'instantanés (proposé, à valider par l'équipe)
+
+Une ligne par marché. Toute probabilité est du point de vue du OUI.
+
+| Colonne | Sens |
+|---|---|
+| `market_id`, `event_id` | identifiants (event_id sert au découpage temporel) |
+| `snapshot_ts`, `close_ts` | instant de l'instantané, vraie date de fermeture |
+| `price_last`, `logit_price` | dernier prix OUI avant l'instantané et son logit |
+| `volume_recent`, `n_trades_recent` | activité récente (fenêtre à définir) |
+| `time_to_close_days` | temps restant |
+| `volatility_recent` | volatilité récente du prix |
+| `market_type` | binaire simple / multi-issues |
+| `category` | catégorie (one-hot au moment de la modélisation) |
+| `spread_est` | écart achat/vente estimé |
+| `y` | cible : 1 si résolu OUI |
+
+Si l'équipe modifie ce contrat, mettre ce tableau à jour dans le même commit.
+
+## Pièges méthodologiques (à respecter dans tout le code)
+
+- **Jetons OUI/NON** : un NON au prix p équivaut à un OUI à 1 − p. Tout ramener au point de vue du OUI
+  avant de calculer prix, volatilité ou spread.
+- **Fuite de données (fermeture anticipée)** : beaucoup de marchés « X avant telle date » se résolvent bien
+  avant leur date de fin prévue. Utiliser la **vraie** date de fermeture, et exclure les marchés déjà fermés
+  au moment de l'instantané. Aucune variable ne doit utiliser d'information postérieure à `snapshot_ts`.
+- **Séparation strictement temporelle**, jamais aléatoire. Les marchés d'un même `event_id` restent du même
+  côté de la coupure. `TimeSeriesSplit` coupe par index, pas par date : utiliser une boucle maison par mois.
+- **Prétraitement** (StandardScaler, encodage, etc.) ajusté sur l'entraînement de chaque pli seulement,
+  via un `sklearn.pipeline.Pipeline`. Jamais de `fit` sur l'ensemble complet.
+- **Classes déséquilibrées** : la majorité des marchés se résolvent NON. Une exactitude élevée ne veut rien dire ;
+  juger avec Brier, log-loss et calibration.
+- **Coûts** : tout résultat de backtest est rapporté après demi-écart + frais. Un gain qui disparaît après
+  coûts est une conclusion, pas un bug à corriger.
+
+## Priorités et échéancier
+
+**Priorité absolue** : un pipeline complet dans sa version la plus simple, avant tout raffinement :
+données (petit sous-ensemble) → régression logistique sur le prix seul → backtest → une courbe de capital.
+Ensuite seulement : autres variables, k-PPV, PMC, analyses de sensibilité.
+
+Échéances :
+- **Lundi 14 décembre 2026, midi** : remise de l'affiche PDF + tout le code source (lecture et prétraitement des
+  données inclus). Résultats reproductibles depuis le README.
+- **16-17 décembre 2026** : présentation par affiche.
+
+Barème (/20) : problématique et approche 6 · méthodologie expérimentale 4 · performance et analyse 6 ·
+affiche et présentation 4.
+
+## Règles pour les agents
+
+Ces règles sont impératives. En cas de doute ou de conflit avec une demande, poser une question avant d'agir.
+
+### Git : interdiction absolue
+- **Aucune opération git qui modifie quoi que ce soit**, sauf demande explicite dans le message en cours :
+  pas de add, commit, push, pull, fetch, checkout, switch, branch, merge, rebase, reset, restore, stash, tag,
+  clean, cherry-pick, ni de modification de `.git/` ou de la config git.
+- Une permission vaut pour cette action précise seulement, jamais pour la suite.
+- Permis (lecture seule) : `git status`, `git diff`, `git log`, `git show`.
+- Ne jamais proposer de « commit pour sauvegarder » : l'équipe gère git.
+
+### Données et ressources
+- Jamais le dataset complet en mémoire : filtrer avec DuckDB sur Parquet, pandas seulement après filtrage.
+- Avant un téléchargement de plus de quelques centaines de Mo ou une requête longue sur le dataset complet :
+  demander d'abord, en donnant la taille ou la durée estimée.
+- Aucune donnée, aucun Parquet, aucun token, aucune clé dans le code ou le repo. `data/` reste dans `.gitignore`.
+  Secrets par variables d'environnement.
+- Appels à l'API Gamma mis en cache localement ; jamais d'appel à chaque exécution.
+- Développer et tester chaque étape sur un petit échantillon (ex. un mois), contrôlé par un paramètre de config.
+  Jeu complet seulement quand l'échantillon fonctionne.
+- Chaque étape coûteuse écrit son résultat en Parquet dans `data/` et le réutilise s'il existe, avec un moyen
+  explicite de forcer le recalcul.
+- Dates en UTC. Unité dans le nom de colonne si ambigu (`time_to_close_days`). Prix toujours du point de vue du OUI.
+- Ne jamais supprimer de fichiers ou de données sans demander.
+
+### Architecture
+- Logique réutilisable dans `src/polymarket_ml/`, un module par étape (ingestion, snapshots, features,
+  calibration, modèles, walk-forward, backtest, métriques). Les notebooks importent depuis `src/` et servent
+  seulement à explorer et produire des figures : aucune logique métier dans un notebook.
+- Fonctions petites, pures si possible, avec type hints. Pas d'état global. Une fonction fait une chose.
+  Pas de fichier de plus d'environ 300 lignes sans raison.
+- Tous les paramètres (horizon, seuils, chemins, dates de coupure, frais, graines, taille d'échantillon) dans
+  un seul module de config. Pas de constantes magiques ailleurs.
+- Le contrat de la table d'instantanés (ci-dessus) est la frontière entre modules. Ne pas le changer sans le
+  signaler explicitement.
+- Assertions explicites aux frontières entre modules : schéma attendu, prix dans [0,1], pas de NaN dans `y`,
+  `snapshot_ts < close_ts`.
+- Reproductibilité : graines fixées (numpy, sklearn) ; chaque figure de l'affiche est régénérable par une
+  commande documentée.
+- Toutes les figures passent par un seul module de style commun (polices, couleurs, tailles pour l'affiche)
+  et sont sauvées en PDF dans `figures/` avec un nom stable.
+- Commencer simple. Une abstraction (classe de base, registre, factory) seulement quand un deuxième cas concret
+  l'exige.
+
+### Style et lisibilité
+- Style imposé par ruff (`pyproject.toml`). Avant de déclarer une tâche terminée, sur les fichiers modifiés :
+  `uv run ruff format <fichiers>` puis `uv run ruff check --fix <fichiers>`, puis corriger les avertissements
+  restants. Pas de règle désactivée ni de `# noqa` sans justification.
+- Noms explicites, pas d'abréviations obscures.
+- Code, identifiants et docstrings en anglais ; échanges avec l'équipe en français.
+
+### Pas de slop
+- Faire exactement ce qui est demandé. Pas de refactor, renommage, reformatage de code non touché ni de
+  « petite amélioration » hors demande. Un problème vu ailleurs : le signaler, ne pas le corriger.
+- Diffs minimaux. Aucun fichier non demandé (README supplémentaire, SUMMARY.md, notes, scripts de test jetables,
+  exemples).
+- Pas de commentaire qui paraphrase le code. Un commentaire explique un pourquoi non évident
+  (ex. une décision anti-fuite), jamais un quoi.
+- Pas d'emojis, pas de print décoratifs, pas de logs verbeux.
+- Pas de try/except qui avale les erreurs, pas de valeur de repli silencieuse. Donnée invalide : échouer
+  bruyamment avec un message clair.
+- Aucune dépendance ajoutée sans demander. Si approuvé : `uv add` ou `uv add --dev`, jamais pip.
+- Ne jamais inventer de résultats, chiffres, noms de colonnes ou API. Schéma inconnu : l'inspecter d'abord.
+
+### Fiabilité
+- Avant de dire qu'une tâche est terminée : exécuter le code ou les tests et rapporter ce qui a réellement
+  tourné. Ce qui n'a pas pu être exécuté est dit clairement.
+- Ne jamais modifier un test, une assertion ou une tolérance pour faire passer du code. Test en échec : corriger
+  le code, ou expliquer pourquoi le test est faux et attendre une réponse.
+- Après deux tentatives ratées sur le même problème : s'arrêter, expliquer ce qui a été essayé, ce qui est
+  observé et les hypothèses. Pas de contournements empilés.
+
+### Tests
+- pytest pour la logique critique seulement, pas de tests de volume : conversion OUI/NON, construction des
+  instantanés (anti-fuite), découpage walk-forward (aucun chevauchement temporel, événements non coupés),
+  gain d'un pari sur un exemple calculé à la main.
+
+### Rigueur ML
+- Toute séparation entraînement/test est temporelle et respecte les événements. Jamais de `train_test_split`.
+- Aucune variable n'utilise d'information postérieure à `snapshot_ts`. Toute nouvelle variable vient avec un
+  test anti-fuite.
+- Prétraitement dans un `Pipeline` sklearn, ajusté sur l'entraînement du pli seulement.
+- Aucun réglage d'hyperparamètres sur la période de test.
+- La référence à battre est toujours le prix brut du marché (Brier, log-loss). Un modèle qui ne la bat pas est
+  rapporté honnêtement, jamais maquillé.
+- Un raccourci qui compromet la validité des résultats est refusé, avec la raison, même sous la pression
+  de l'échéance.
+
+### Travail en équipe
+- Quatre personnes travaillent en parallèle, chacune avec son agent. Rester dans les fichiers nécessaires à la
+  tâche. Toucher un module partagé (config, contrat de données, style des figures) : le signaler avant.
+- Ne pas modifier AGENTS.md ni CLAUDE.md sans demande.
+- Ne pas modifier le notebook d'un coéquipier : créer le sien. Pas de grosses sorties (images, tableaux)
+  enregistrées dans les notebooks.
+
+### Communication
+- Demande ambiguë ou en conflit avec ces règles : question courte avant d'agir.
+- Tâche de plus de quelques fichiers : proposer un plan bref avant de coder.
+- Vu l'échéance, une solution simple qui fonctionne passe avant une solution élégante incomplète.
+- Finir chaque tâche par un compte rendu court : fichiers modifiés, ce qui a été exécuté et le résultat,
+  ce qui reste à vérifier ou à décider.
