@@ -35,6 +35,9 @@ CALIBRATION_BINS = 20
 BOOTSTRAP_SAMPLES = 1_000
 CONFIDENCE_LEVEL = 0.95
 
+# Test months with a smaller training set are skipped: 2023 has only ~30 markets a month.
+MIN_TRAIN_MARKETS = 1_000
+
 
 def dataset_path(full: bool) -> Path:
     suffix = "" if full else f"_sample_{SAMPLE_MONTH}"
