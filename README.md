@@ -49,6 +49,44 @@ uv run ruff format .        # formatage
 
 Dans VS Code, choisis l'interpréteur `.venv` (`Ctrl+Shift+P` → *Python: Select Interpreter*) pour que les notebooks et l'autocomplétion utilisent le bon environnement.
 
+## Données
+
+Le pipeline part du dataset HuggingFace [`SII-WANGZJ/Polymarket_data`](https://huggingface.co/datasets/SII-WANGZJ/Polymarket_data).
+
+Il faut d'abord un token HuggingFace gratuit (type « Read », sur <https://huggingface.co/settings/tokens>),
+sinon HuggingFace limite les téléchargements (erreur HTTP 429) :
+
+```bash
+uv run hf auth login     # colle le token ; il est enregistré hors du repo
+```
+
+```bash
+uv run python -m polymarket_ml.ingestion          # échantillon : un mois (SAMPLE_MONTH dans config.py)
+uv run python -m polymarket_ml.ingestion --full   # tous les marchés
+uv run python -m polymarket_ml.ingestion --force  # recalcule les fichiers déjà produits
+```
+
+La première exécution télécharge `markets.parquet` (0,5 Go) et `quant.parquet` (45 Go) dans `data/raw/`
+(environ 40 min à 20 Mo/s ; prévoir 70 Go libres avec les catégories), puis télécharge les catégories des marchés depuis
+[`TimeSeventeen/Polymarket-v1`](https://huggingface.co/datasets/TimeSeventeen/Polymarket-v1)
+(17 Go dans `data/raw/timeseventeen/`, environ 15 min, résumés dans `data/raw/categories.parquet`). Le script filtre ensuite les marchés OUI/NON résolus et
+extrait leurs transactions avec DuckDB, sans charger le gros fichier en mémoire :
+
+- `data/markets_filtered.parquet` : une ligne par marché, avec sa catégorie et la cible `y` (1 si le OUI a gagné) ;
+- `data/trades_filtered.parquet` : les transactions de ces marchés, prix du point de vue du OUI.
+
+Ensuite, la table du modèle (une ligne par marché, photographié 7 jours avant sa date de fin prévue) :
+
+```bash
+uv run python -m polymarket_ml.snapshots          # échantillon
+uv run python -m polymarket_ml.snapshots --full   # tous les marchés (~1 min)
+```
+
+Sortie : `data/processed/dataset.parquet`, colonnes décrites dans `AGENTS.md` (contrat de la table d'instantanés).
+
+Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
+`src/polymarket_ml/config.py`.
+
 ## Ajouter / retirer une dépendance
 
 ```bash
@@ -68,6 +106,7 @@ Après un `git pull` qui modifie les dépendances, relancez `uv sync`.
 ├── docs/
 ├── figures/           # graphiques générés
 ├── src/polymarket_ml/ # code du package
+├── tests/             # tests pytest
 ├── AGENTS.md          # règles et contexte pour les agents IA (CLAUDE.md y renvoie)
 ├── pyproject.toml     # métadonnées et dépendances
 └── uv.lock            # versions exactes (à commiter)
