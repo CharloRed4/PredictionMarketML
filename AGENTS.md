@@ -115,7 +115,12 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   avant. Transactions à 0 $ ignorées. Fenêtre « récente » = 7 j avant l'instantané (`FEATURE_WINDOW_DAYS`).
   Résultat complet : 64 195 marchés sur 47 mois (`category` nulle pour 32 %, `volatility_recent` pour 17 %,
   `spread_est` pour 27 % : valeurs indéfinies, laissées nulles).
-- Non fixés : seuil de volume avant instantané, traitement des nulls, regroupement des catégories.
+- Décision (2026-12-09, issue #49) : marchés sans `spread_est` exclus de la modélisation et du backtest
+  (illiquides : médiane 7 j de 2 transactions et 2,42 $) ; `dataset.parquet` les garde, le filtre se fait à
+  l'entrée des modèles. 15 % des `spread_est` connus sont négatifs : plancher à 1 tick (0,01, dans config.py).
+  `volatility_recent` nulle : `SimpleImputer(strategy="median", add_indicator=True)` dans le Pipeline.
+  `category` nulle : catégorie « inconnue » au one-hot.
+- Non fixés : seuil de volume supplémentaire, regroupement des catégories.
 
 ## Pipeline visé
 
