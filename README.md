@@ -84,6 +84,12 @@ uv run python -m polymarket_ml.snapshots --full   # tous les marchés (~1 min)
 
 Sortie : `data/processed/dataset.parquet`, colonnes décrites dans `AGENTS.md` (contrat de la table d'instantanés).
 
+Courbe de calibration du marché brut (question 1) :
+
+```bash
+uv run python -m polymarket_ml.calibration --full   # figures/calibration_global.pdf
+```
+
 Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
 `src/polymarket_ml/config.py`.
 

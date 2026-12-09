@@ -31,8 +31,11 @@ Existe réellement :
 ├── src/polymarket_ml/config.py     # chemins et paramètres du pipeline (module partagé)
 ├── src/polymarket_ml/ingestion.py  # téléchargement + filtrage des marchés + extraction des transactions
 ├── src/polymarket_ml/snapshots.py  # instantanés + variables → data/processed/dataset.parquet
+├── src/polymarket_ml/calibration.py  # courbe de calibration du marché brut (IC bootstrap par événement)
+├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
-└── tests/test_snapshots.py         # anti-fuite des instantanés
+├── tests/test_snapshots.py         # anti-fuite des instantanés
+└── tests/test_calibration.py       # table de calibration et bootstrap par événement
 ```
 
 Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (modèles,
@@ -58,6 +61,7 @@ uv run pytest                 # tests
 uv run python -m polymarket_ml.ingestion          # échantillon (mois SAMPLE_MONTH de config.py)
 uv run python -m polymarket_ml.ingestion --full   # tous les marchés
 uv run python -m polymarket_ml.snapshots          # table du modèle (échantillon ; --full pour tout)
+uv run python -m polymarket_ml.calibration --full # figures/calibration_global.pdf
 # --force : recalcule les sorties existantes
 ```
 

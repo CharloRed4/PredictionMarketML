@@ -28,6 +28,14 @@ SNAPSHOT_HORIZON_DAYS = 7
 FEATURE_WINDOW_DAYS = 7
 
 
+FIGURES_DIR = PROJECT_ROOT / "figures"
+RANDOM_SEED = 42
+# Quantile bins: most prices sit near 0, equal-width bins would put most markets in one bin.
+CALIBRATION_BINS = 20
+BOOTSTRAP_SAMPLES = 1_000
+CONFIDENCE_LEVEL = 0.95
+
+
 def dataset_path(full: bool) -> Path:
     suffix = "" if full else f"_sample_{SAMPLE_MONTH}"
     return PROCESSED_DIR / f"dataset{suffix}.parquet"
