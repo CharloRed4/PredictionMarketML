@@ -34,10 +34,14 @@ Existe réellement :
 ├── src/polymarket_ml/calibration.py  # courbe de calibration du marché brut (IC bootstrap par événement)
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
+├── src/polymarket_ml/metrics.py    # Brier, log-loss ; référence du marché brut par mois de test
+├── src/polymarket_ml/models.py     # logistique prix seul en walk-forward, comparée au marché
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
 ├── tests/test_calibration.py       # table de calibration et bootstrap par événement
-└── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
+├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
+├── tests/test_metrics.py           # Brier et log-loss calculés à la main
+└── tests/test_models.py            # prédictions indépendantes des étiquettes de test
 ```
 
 Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (modèles,
@@ -65,6 +69,8 @@ uv run python -m polymarket_ml.ingestion --full   # tous les marchés
 uv run python -m polymarket_ml.snapshots          # table du modèle (échantillon ; --full pour tout)
 uv run python -m polymarket_ml.calibration --full # figures/calibration_global.pdf
 uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward (jeu complet)
+uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
+uv run python -m polymarket_ml.models             # logistique prix seul vs marché, par mois de test
 # --force : recalcule les sorties existantes
 ```
 
