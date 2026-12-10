@@ -90,6 +90,24 @@ Courbe de calibration du marché brut (question 1) :
 uv run python -m polymarket_ml.calibration --full   # figures/calibration_global.pdf
 ```
 
+Découpage walk-forward mensuel (affiche la taille de chaque pli ; utilise le jeu complet) :
+
+```bash
+uv run python -m polymarket_ml.walk_forward
+```
+
+Référence à battre : Brier et log-loss du prix brut sur chaque mois de test, puis sur tous les mois :
+
+```bash
+uv run python -m polymarket_ml.metrics
+```
+
+Régression logistique sur le prix seul (recalibration du marché), comparée au marché mois par mois :
+
+```bash
+uv run python -m polymarket_ml.models
+```
+
 Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
 `src/polymarket_ml/config.py`.
 
