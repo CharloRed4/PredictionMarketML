@@ -34,20 +34,20 @@ Existe réellement :
 ├── src/polymarket_ml/calibration.py  # courbe de calibration du marché brut (IC bootstrap par événement)
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
-├── src/polymarket_ml/metrics.py    # Brier, log-loss ; référence du marché brut par mois de test
+├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
 ├── src/polymarket_ml/models.py     # logistique prix seul en walk-forward, comparée au marché
-├── src/polymarket_ml/backtest.py   # prix d'achat, décision avec rejet, Kelly fractionnel, simulateur de capital
+├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
 ├── tests/test_calibration.py       # table de calibration et bootstrap par événement
 ├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
-├── tests/test_metrics.py           # Brier et log-loss calculés à la main
+├── tests/test_metrics.py           # Brier, log-loss et métriques financières calculés à la main
 ├── tests/test_models.py            # prédictions indépendantes des étiquettes de test
-└── tests/test_backtest.py          # prix d'achat, décision, Kelly et capital calculés à la main ; anti-fuite
+└── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
 ```
 
 Prévu, pas encore créé : `notebooks/`, `poster/`, autres modules dans `src/polymarket_ml/` (autres modèles,
-stratégies de référence et métriques financières du backtest, analyses), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+analyses de sensibilité et par catégorie), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
@@ -73,7 +73,7 @@ uv run python -m polymarket_ml.calibration --full # figures/calibration_global.p
 uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward (jeu complet)
 uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
 uv run python -m polymarket_ml.models             # logistique prix seul vs marché, par mois de test
-uv run python -m polymarket_ml.backtest           # backtest logistique prix seul, avant et après coûts
+uv run python -m polymarket_ml.backtest           # backtest + références, avant/après coûts ; figures/backtest_capital.pdf
 # --force : recalcule les sorties existantes
 ```
 
@@ -134,8 +134,12 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   `category` nulle : catégorie « inconnue » au one-hot.
 - Backtest (2026-12-10, `config.py`) : frais `FEE_PER_SHARE` = 0 $ par part (le coût est le demi-écart),
   `BET_THRESHOLD` = 0,02 (provisoire, à régler sur la validation), quart de Kelly, capital initial 1 000 $.
-  Mise = fraction de Kelly × capital total (liquidités + mises engagées), plafonnée par les liquidités ;
-  une mise reste immobilisée jusqu'à `close_ts`.
+  Mise = fraction × capital total (liquidités + mises engagées) ; une mise reste immobilisée jusqu'à `close_ts`.
+  Les paris ouverts au même instant qui demandent plus que les liquidités sont tous réduits du même facteur.
+  Références (#33) : toujours le favori / toujours le longshot sur chaque marché de test, mêmes coûts,
+  `REFERENCE_STAKE_FRACTION` = 1 % du capital par pari ; part achetée au-dessus de 1 $ exclue.
+  Septembre 2026 : ~1 000 marchés de tennis « Completed Match » ; leur `end_date` est 7 j après le match,
+  donc l'instantané tombe au début du match.
 - Non fixés : seuil de volume supplémentaire, regroupement des catégories.
 
 ## Pipeline visé

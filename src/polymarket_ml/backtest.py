@@ -1,12 +1,18 @@
 """Betting simulation on the walk-forward test months: buy YES, buy NO or abstain, fractional Kelly.
 
+The model is compared with naive references (always the favorite, always the longshot), before and
+after costs; the capital curves go to figures/backtest_capital.pdf.
+
 Usage: uv run python -m polymarket_ml.backtest
 """
 
+import numpy as np
 import pandas as pd
 
 from polymarket_ml import config
+from polymarket_ml.metrics import financial_metrics
 from polymarket_ml.models import PRICE_ONLY_FEATURES, price_only_model, walk_forward_predictions
+from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
 from polymarket_ml.walk_forward import monthly_folds, tradable_markets
 
 BET_COLUMNS = ["market_id", "snapshot_ts", "close_ts", "price_last", "probability", "y"]
@@ -67,8 +73,26 @@ def plan_bets(
     decisions = choose_bets(markets["probability"], costs, threshold)
     bets = pd.concat([markets[BET_COLUMNS], decisions], axis=1)
     bets = bets[bets["side"] != "none"].copy()
-    bets["kelly"] = kelly_fraction(bets["win_probability"], bets["cost"], kelly_multiplier)
+    bets["stake_fraction"] = kelly_fraction(bets["win_probability"], bets["cost"], kelly_multiplier)
     return bets.reset_index(drop=True)
+
+
+def reference_bets(
+    markets: pd.DataFrame,
+    half_spread: pd.Series,
+    fee_per_share: float,
+    buy_favorite: bool,
+    stake_fraction: float,
+) -> pd.DataFrame:
+    """Always the favorite (side priced at 0.5 or more) or always the longshot, on every market."""
+    costs = buy_prices(markets["price_last"], half_spread, fee_per_share)
+    buy_yes = (markets["price_last"] >= 0.5) == buy_favorite
+    bets = markets[BET_COLUMNS].copy()
+    bets["side"] = buy_yes.map({True: "yes", False: "no"})
+    bets["cost"] = costs["cost_yes"].where(buy_yes, costs["cost_no"])
+    bets["stake_fraction"] = stake_fraction
+    # A share paying at most 1 $ is never bought above 1 $, even by a naive strategy.
+    return bets[bets["cost"] < 1].reset_index(drop=True)
 
 
 def side_won(bets: pd.DataFrame) -> pd.Series:
@@ -97,32 +121,40 @@ def bet_events(bets: pd.DataFrame) -> pd.DataFrame:
 def simulate_capital(
     bets: pd.DataFrame, initial_capital: float
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Bet ledger and total capital after each event; a stake stays locked until its market closes.
+    """Bet ledger and capital at each event time; a stake stays locked until its market closes.
 
-    The stake is a Kelly fraction of total capital (cash plus open stakes at cost), capped by cash.
+    The stake is a fraction of total capital (cash plus open stakes at cost). When the bets opening
+    at one instant want more than the cash, all their stakes shrink by the same factor, so no bet is
+    favored by its position in the table.
     """
     won = side_won(bets).to_numpy()
-    kelly = bets["kelly"].to_numpy()
+    stake_fraction = bets["stake_fraction"].to_numpy()
     cost = bets["cost"].to_numpy()
-    stakes = [0.0] * len(bets)
-    payouts = [0.0] * len(bets)
+    stakes = np.zeros(len(bets))
+    payouts = np.zeros(len(bets))
     cash = initial_capital
     locked = 0.0
     capital_rows = []
 
-    for event in bet_events(bets).itertuples(index=False):
-        if event.order == 1:
-            stake = min(kelly[event.bet] * (cash + locked), cash)
-            stakes[event.bet] = stake
-            cash -= stake
-            locked += stake
+    for timestamp, events in bet_events(bets).groupby("timestamp", sort=True):
+        for bet in events.loc[events["order"] == 0, "bet"]:
+            if won[bet]:
+                payouts[bet] = stakes[bet] / cost[bet]
+            cash += payouts[bet]
+            locked -= stakes[bet]
+
+        opening = events.loc[events["order"] == 1, "bet"].to_numpy()
+        wanted = stake_fraction[opening] * (cash + locked)
+        if wanted.sum() > cash:
+            stakes[opening] = wanted * (cash / wanted.sum())
+            locked += cash
+            # Set to exactly 0: subtracting the rounded sum could leave a tiny negative cash.
+            cash = 0.0
         else:
-            stake = stakes[event.bet]
-            if won[event.bet]:
-                payouts[event.bet] = stake / cost[event.bet]
-            cash += payouts[event.bet]
-            locked -= stake
-        capital_rows.append({"timestamp": event.timestamp, "capital_usd": cash + locked})
+            stakes[opening] = wanted
+            cash -= wanted.sum()
+            locked += wanted.sum()
+        capital_rows.append({"timestamp": timestamp, "capital_usd": cash + locked})
 
     ledger = bets.copy()
     ledger["stake_usd"] = stakes
@@ -130,20 +162,29 @@ def simulate_capital(
     return ledger, pd.DataFrame(capital_rows)
 
 
-def summarize(ledger: pd.DataFrame, capital: pd.DataFrame, initial_capital: float) -> dict:
-    """Funded bets only: a chosen bet gets no stake when all capital is locked in open bets."""
-    final_capital = capital["capital_usd"].iloc[-1]
-    funded = ledger[ledger["stake_usd"] > 0]
-    return {
-        "final_capital_usd": final_capital,
-        "total_return": final_capital / initial_capital - 1,
-        "n_bets": len(funded),
-        "n_unfunded": len(ledger) - len(funded),
-        "n_yes": int((funded["side"] == "yes").sum()),
-        "n_no": int((funded["side"] == "no").sum()),
-        "win_rate": side_won(funded).mean(),
-        "staked_usd": funded["stake_usd"].sum(),
-    }
+def plot_capital_curves(
+    curves: dict[str, dict[str, pd.DataFrame]], initial_capital: float
+) -> plt.Figure:
+    """One panel per cost scenario, one curve per strategy."""
+    figure, axes = plt.subplots(1, len(curves), figsize=(12, 4.5), sharey=True)
+    for axis, (scenario, strategies) in zip(axes, curves.items(), strict=True):
+        axis.axhline(
+            initial_capital, linestyle="--", color=REFERENCE_COLOR, label="Capital initial"
+        )
+        for color, (strategy, capital) in zip(SERIES_COLORS, strategies.items(), strict=False):
+            axis.step(
+                capital["timestamp"],
+                capital["capital_usd"],
+                where="post",
+                color=color,
+                label=strategy,
+            )
+        axis.set_title(scenario)
+        axis.set_yscale("log")
+        axis.tick_params(axis="x", labelrotation=30)
+    axes[0].set_ylabel("Capital ($, échelle log)")
+    axes[0].legend(loc="upper left")
+    return figure
 
 
 def load_test_markets() -> pd.DataFrame:
@@ -159,23 +200,44 @@ def load_test_markets() -> pd.DataFrame:
     return markets
 
 
+def strategy_bets(
+    markets: pd.DataFrame, half_spread: pd.Series, fee_per_share: float
+) -> dict[str, pd.DataFrame]:
+    """The model's bets and those of the naive references, under the same costs."""
+    return {
+        "Logistique prix seul": plan_bets(
+            markets, half_spread, fee_per_share, config.BET_THRESHOLD, config.KELLY_FRACTION
+        ),
+        "Toujours le favori": reference_bets(
+            markets, half_spread, fee_per_share, True, config.REFERENCE_STAKE_FRACTION
+        ),
+        "Toujours le longshot": reference_bets(
+            markets, half_spread, fee_per_share, False, config.REFERENCE_STAKE_FRACTION
+        ),
+    }
+
+
 def main() -> None:
     markets = load_test_markets()
     scenarios = {
-        "after costs": (
+        "Avant coûts": (pd.Series(0.0, index=markets.index), 0.0),
+        "Après coûts (demi-écart + frais)": (
             half_spreads(markets["spread_est"], config.MIN_SPREAD),
             config.FEE_PER_SHARE,
         ),
-        "before costs": (pd.Series(0.0, index=markets.index), 0.0),
     }
     rows = []
-    for name, (half_spread, fee_per_share) in scenarios.items():
-        bets = plan_bets(
-            markets, half_spread, fee_per_share, config.BET_THRESHOLD, config.KELLY_FRACTION
-        )
-        ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
-        rows.append({"scenario": name, **summarize(ledger, capital, config.INITIAL_CAPITAL_USD)})
-    print(f"{len(markets)} test markets, price-only logistic regression")
+    curves = {}
+    for scenario, (half_spread, fee_per_share) in scenarios.items():
+        curves[scenario] = {}
+        for strategy, bets in strategy_bets(markets, half_spread, fee_per_share).items():
+            ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
+            curves[scenario][strategy] = capital
+            metrics = financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
+            rows.append({"scenario": scenario, "strategy": strategy, **metrics})
+
+    save_figure(plot_capital_curves(curves, config.INITIAL_CAPITAL_USD), "backtest_capital")
+    print(f"{len(markets)} test markets")
     print(pd.DataFrame(rows).round(4).to_string(index=False))
 
 

@@ -46,6 +46,9 @@ FEE_PER_SHARE = 0.0
 BET_THRESHOLD = 0.02
 KELLY_FRACTION = 0.25
 INITIAL_CAPITAL_USD = 1_000.0
+# Reference strategies have no probability of their own, so no Kelly sizing: a fixed share of
+# capital per bet, close to the model's median Kelly stake (~1.2 %).
+REFERENCE_STAKE_FRACTION = 0.01
 
 
 def dataset_path(full: bool) -> Path:
