@@ -49,6 +49,11 @@ INITIAL_CAPITAL_USD = 1_000.0
 # Reference strategies have no probability of their own, so no Kelly sizing: a fixed share of
 # capital per bet, close to the model's median Kelly stake (~1.2 %).
 REFERENCE_STAKE_FRACTION = 0.01
+# Candidate bet thresholds, chosen month by month on validation (#36); "no bet" is always a choice.
+THRESHOLD_GRID = (0.0, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2)
+# Spread hypotheses: the half-spread paid is multiplied by each factor (0 = no spread); decisions
+# still use the estimated spread.
+SPREAD_MULTIPLIERS = (0.0, 0.5, 1.0, 1.5, 2.0)
 
 
 def dataset_path(full: bool) -> Path:

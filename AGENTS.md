@@ -37,17 +37,19 @@ Existe réellement :
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
 ├── src/polymarket_ml/models.py     # logistique prix seul en walk-forward, comparée au marché
 ├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes
+├── src/polymarket_ml/sensitivity.py  # seuil choisi par mois sur la validation ; sensibilité au seuil et à l'écart
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
 ├── tests/test_calibration.py       # table de calibration et bootstrap par événement
 ├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
 ├── tests/test_metrics.py           # Brier, log-loss et métriques financières calculés à la main
 ├── tests/test_models.py            # prédictions indépendantes des étiquettes de test
-└── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
+├── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
+└── tests/test_sensitivity.py       # choix du seuil sur la validation ; marchés pas encore fermés exclus
 ```
 
 Prévu, pas encore créé : `notebooks/`, `poster/`, autres modules dans `src/polymarket_ml/` (autres modèles,
-analyses de sensibilité et par catégorie), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+analyses par catégorie), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
@@ -74,6 +76,7 @@ uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward
 uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
 uv run python -m polymarket_ml.models             # logistique prix seul vs marché, par mois de test
 uv run python -m polymarket_ml.backtest           # backtest + références, avant/après coûts ; figures/backtest_capital.pdf
+uv run python -m polymarket_ml.sensitivity        # seuil choisi sur la validation, sensibilité ; figures/sensitivity.pdf
 # --force : recalcule les sorties existantes
 ```
 
@@ -140,6 +143,10 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   `REFERENCE_STAKE_FRACTION` = 1 % du capital par pari ; part achetée au-dessus de 1 $ exclue.
   Septembre 2026 : ~1 000 marchés de tennis « Completed Match » ; leur `end_date` est 7 j après le match,
   donc l'instantané tombe au début du match.
+  Seuil (#36) : choisi pour chaque mois de test parmi `THRESHOLD_GRID` (ou « ne pas parier ») selon le capital
+  final sur le mois de validation, en ne gardant que les marchés de validation fermés avant le début du mois
+  de test ; à égalité, le seuil le plus strict. Hypothèses d'écart : la stratégie décide toujours avec
+  l'écart estimé (mêmes paris) ; seul le demi-écart payé est multiplié par `SPREAD_MULTIPLIERS`.
 - Non fixés : seuil de volume supplémentaire, regroupement des catégories.
 
 ## Pipeline visé
