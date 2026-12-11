@@ -7,11 +7,12 @@ from polymarket_ml.backtest import (
     half_spreads,
     kelly_fraction,
     plan_bets,
+    reference_bets,
     simulate_capital,
 )
 
 
-def bet(market_id: str, opened: str, closed: str, side: str, y: int, cost: float, kelly: float):
+def bet(market_id: str, opened: str, closed: str, side: str, y: int, cost: float, fraction: float):
     return {
         "market_id": market_id,
         "snapshot_ts": pd.Timestamp(opened, tz="UTC"),
@@ -19,7 +20,7 @@ def bet(market_id: str, opened: str, closed: str, side: str, y: int, cost: float
         "side": side,
         "y": y,
         "cost": cost,
-        "kelly": kelly,
+        "stake_fraction": fraction,
     }
 
 
@@ -72,8 +73,8 @@ def test_given_even_contract_at_sixty_percent_when_sizing_then_quarter_kelly_is_
 def test_given_overlapping_win_and_loss_when_simulating_then_capital_matches_hand_computation():
     bets = pd.DataFrame(
         [
-            bet("a", "2026-01-01", "2026-01-10", side="yes", y=1, cost=0.5, kelly=0.1),
-            bet("b", "2026-01-05", "2026-01-20", side="no", y=1, cost=0.4, kelly=0.5),
+            bet("a", "2026-01-01", "2026-01-10", side="yes", y=1, cost=0.5, fraction=0.1),
+            bet("b", "2026-01-05", "2026-01-20", side="no", y=1, cost=0.4, fraction=0.5),
         ]
     )
 
@@ -88,8 +89,8 @@ def test_given_overlapping_win_and_loss_when_simulating_then_capital_matches_han
 def test_given_capital_locked_in_open_bet_when_opening_another_then_stake_is_capped_by_cash():
     bets = pd.DataFrame(
         [
-            bet("a", "2026-01-01", "2026-01-10", side="yes", y=0, cost=0.5, kelly=0.6),
-            bet("b", "2026-01-05", "2026-01-20", side="yes", y=0, cost=0.5, kelly=0.6),
+            bet("a", "2026-01-01", "2026-01-10", side="yes", y=0, cost=0.5, fraction=0.6),
+            bet("b", "2026-01-05", "2026-01-20", side="yes", y=0, cost=0.5, fraction=0.6),
         ]
     )
 
@@ -101,8 +102,8 @@ def test_given_capital_locked_in_open_bet_when_opening_another_then_stake_is_cap
 def test_given_resolution_at_same_time_as_opening_when_simulating_then_payout_is_available_first():
     bets = pd.DataFrame(
         [
-            bet("b", "2026-01-01", "2026-01-10", side="yes", y=1, cost=0.5, kelly=1.0),
-            bet("a", "2026-01-10", "2026-01-20", side="yes", y=1, cost=0.5, kelly=1.0),
+            bet("b", "2026-01-01", "2026-01-10", side="yes", y=1, cost=0.5, fraction=1.0),
+            bet("a", "2026-01-10", "2026-01-20", side="yes", y=1, cost=0.5, fraction=1.0),
         ]
     )
 
@@ -131,5 +132,63 @@ def test_given_flipped_outcomes_when_planning_bets_then_sides_and_stakes_do_not_
     first_stake_flipped = simulate_capital(with_flipped, 100.0)[0]["stake_usd"].iloc[0]
 
     assert original["side"].tolist() == with_flipped["side"].tolist()
-    assert original["kelly"].tolist() == with_flipped["kelly"].tolist()
+    assert original["stake_fraction"].tolist() == with_flipped["stake_fraction"].tolist()
     assert first_stake == first_stake_flipped
+
+
+def test_given_bets_opening_together_beyond_cash_when_simulating_then_stakes_shrink_alike():
+    bets = pd.DataFrame(
+        [
+            bet("c", "2026-01-01", "2026-01-10", side="yes", y=0, cost=0.5, fraction=0.6),
+            bet("b", "2026-01-01", "2026-01-10", side="yes", y=0, cost=0.5, fraction=0.3),
+            bet("a", "2026-01-01", "2026-01-10", side="yes", y=0, cost=0.5, fraction=0.3),
+        ]
+    )
+
+    ledger, _ = simulate_capital(bets, initial_capital=100.0)
+
+    # Wanted 60 + 30 + 30 = 120 with 100 in cash: every stake is scaled by 100 / 120.
+    assert ledger["stake_usd"].tolist() == pytest.approx([50.0, 25.0, 25.0])
+
+
+def reference_markets(prices: list[float]) -> pd.DataFrame:
+    market_ids = []
+    for index in range(len(prices)):
+        market_ids.append(f"m{index}")
+    return pd.DataFrame(
+        {
+            "market_id": market_ids,
+            "snapshot_ts": pd.Timestamp("2026-01-01", tz="UTC"),
+            "close_ts": pd.Timestamp("2026-01-10", tz="UTC"),
+            "price_last": prices,
+            "probability": prices,
+            "y": 1,
+        }
+    )
+
+
+def test_given_favorite_strategy_when_betting_then_buys_the_more_expensive_side_with_costs():
+    markets = reference_markets([0.80, 0.30])
+
+    bets = reference_bets(markets, pd.Series([0.02, 0.02]), 0.0, True, stake_fraction=0.01)
+
+    assert bets["side"].tolist() == ["yes", "no"]
+    assert bets["cost"].tolist() == pytest.approx([0.82, 0.72])
+    assert bets["stake_fraction"].tolist() == [0.01, 0.01]
+
+
+def test_given_longshot_strategy_when_betting_then_buys_the_cheaper_side():
+    markets = reference_markets([0.80, 0.30])
+
+    bets = reference_bets(markets, pd.Series([0.02, 0.02]), 0.0, False, stake_fraction=0.01)
+
+    assert bets["side"].tolist() == ["no", "yes"]
+    assert bets["cost"].tolist() == pytest.approx([0.22, 0.32])
+
+
+def test_given_cost_above_one_dollar_when_betting_on_favorite_then_market_is_skipped():
+    markets = reference_markets([0.99, 0.80])
+
+    bets = reference_bets(markets, pd.Series([0.05, 0.02]), 0.0, True, stake_fraction=0.01)
+
+    assert bets["market_id"].tolist() == ["m1"]

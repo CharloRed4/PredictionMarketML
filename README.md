@@ -109,9 +109,11 @@ uv run python -m polymarket_ml.models
 ```
 
 Backtest de la logistique prix seul sur les mois de test (acheter OUI, acheter NON ou ne rien faire,
-Kelly fractionnel, capital immobilisé jusqu'à la fermeture). Affiche, avant et après coûts (demi-écart + frais),
-le capital final, le rendement total, le nombre de paris financés et non financés, et la part de paris gagnants.
-Frais, seuil, fraction de Kelly et capital initial sont dans `config.py` :
+Kelly fractionnel, capital immobilisé jusqu'à la fermeture), comparé à deux références naïves (toujours le
+favori, toujours le longshot, 1 % du capital par pari). Affiche, avant et après coûts (demi-écart + frais),
+capital final, rendement total et annualisé, Sharpe, perte maximale, rendement par dollar misé, nombre de
+paris et part de paris gagnants ; écrit les courbes de capital dans `figures/backtest_capital.pdf`
+(environ 2 min 30). Frais, seuil, fractions de mise et capital initial sont dans `config.py` :
 
 ```bash
 uv run python -m polymarket_ml.backtest
