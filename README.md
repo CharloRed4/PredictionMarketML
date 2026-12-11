@@ -119,6 +119,15 @@ paris et part de paris gagnants ; écrit les courbes de capital dans `figures/ba
 uv run python -m polymarket_ml.backtest
 ```
 
+Sensibilité au seuil et à l'écart (#36). Pour chaque mois de test, le seuil de pari est choisi sur le mois de
+validation précédent (marchés déjà fermés au début du mois de test seulement ; « ne pas parier » est un
+choix possible). Affiche les seuils choisis par mois, les résultats pour chaque seuil fixe (avant et après
+coûts) et pour chaque hypothèse d'écart (mêmes paris, décidés avec l'écart estimé ; seul le prix payé change) ; écrit `figures/sensitivity.pdf` (environ 3 min 30) :
+
+```bash
+uv run python -m polymarket_ml.sensitivity
+```
+
 Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
 `src/polymarket_ml/config.py`.
 

@@ -1,0 +1,178 @@
+"""Bet threshold chosen month by month on validation; sensitivity to the threshold and the spread.
+
+For each test month M, the model fitted on the fold's training set also predicts validation month
+M-1; the threshold giving the best capital on those validation markets is applied to month M.
+The threshold and spread sweeps on the test months are descriptive only: nothing is chosen there.
+In the spread sweep the strategy always decides with the estimated spread; only the price paid
+changes, so every hypothesis prices the same bets. The figure goes to figures/sensitivity.pdf.
+
+Usage: uv run python -m polymarket_ml.sensitivity
+"""
+
+from collections.abc import Callable
+
+import numpy as np
+import pandas as pd
+from sklearn.pipeline import Pipeline
+
+from polymarket_ml import config
+from polymarket_ml.backtest import half_spreads, plan_bets, simulate_capital
+from polymarket_ml.metrics import financial_metrics
+from polymarket_ml.models import PRICE_ONLY_FEATURES, price_only_model
+from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
+from polymarket_ml.walk_forward import Fold, monthly_folds, tradable_markets
+
+NO_BET = np.inf
+MARKET_COLUMNS = ["market_id", "snapshot_ts", "close_ts", "price_last", "spread_est", "y"]
+
+
+def fold_predictions(
+    fold: Fold, make_model: Callable[[], Pipeline], features: list[str]
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Validation and test markets with P(YES) from a model fitted on the fold's training set."""
+    model = make_model().fit(fold.train[features], fold.train["y"])
+    validation = fold.validation[MARKET_COLUMNS].copy()
+    validation["probability"] = model.predict_proba(fold.validation[features])[:, 1]
+    test = fold.test[MARKET_COLUMNS].copy()
+    test["probability"] = model.predict_proba(fold.test[features])[:, 1]
+    return validation, test
+
+
+def resolved_before(markets: pd.DataFrame, cutoff: pd.Timestamp) -> pd.DataFrame:
+    """Markets whose outcome is already known at cutoff; the others cannot be scored yet."""
+    return markets[markets["close_ts"] < cutoff]
+
+
+def model_bets(
+    markets: pd.DataFrame, threshold: float, spread_multiplier: float, fee_per_share: float
+) -> pd.DataFrame:
+    half_spread = half_spreads(markets["spread_est"], config.MIN_SPREAD) * spread_multiplier
+    return plan_bets(markets, half_spread, fee_per_share, threshold, config.KELLY_FRACTION)
+
+
+def final_capital(bets: pd.DataFrame, initial_capital: float) -> float:
+    if bets.empty:
+        return initial_capital
+    _, capital = simulate_capital(bets, initial_capital)
+    return capital["capital_usd"].iloc[-1]
+
+
+def choose_threshold(
+    validation: pd.DataFrame,
+    thresholds: tuple[float, ...],
+    spread_multiplier: float,
+    fee_per_share: float,
+    initial_capital: float,
+) -> float:
+    """Threshold with the best final capital on validation; NO_BET unless one beats not betting.
+
+    Thresholds are tried from the largest down and must strictly improve, so ties go to fewer bets.
+    """
+    best_threshold = NO_BET
+    best_capital = initial_capital
+    for threshold in sorted(thresholds, reverse=True):
+        bets = model_bets(validation, threshold, spread_multiplier, fee_per_share)
+        capital = final_capital(bets, initial_capital)
+        if capital > best_capital:
+            best_threshold = threshold
+            best_capital = capital
+    return best_threshold
+
+
+def tuned_test_bets(
+    predicted_folds: list[tuple[pd.Period, pd.DataFrame, pd.DataFrame]], fee_per_share: float
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Bets of every test month with the threshold chosen on its validation month.
+
+    Decisions use the estimated spread: the strategy cannot know the real one.
+    """
+    all_bets = []
+    chosen = []
+    for test_month, validation, test in predicted_folds:
+        known = resolved_before(validation, test_month.start_time.tz_localize("UTC"))
+        threshold = choose_threshold(
+            known, config.THRESHOLD_GRID, 1.0, fee_per_share, config.INITIAL_CAPITAL_USD
+        )
+        chosen.append({"test_month": str(test_month), "threshold": threshold})
+        all_bets.append(model_bets(test, threshold, 1.0, fee_per_share))
+    return pd.concat(all_bets, ignore_index=True), pd.DataFrame(chosen)
+
+
+def pay_spread_multiple(
+    bets: pd.DataFrame, markets: pd.DataFrame, spread_multiplier: float
+) -> pd.DataFrame:
+    """Same bets, sides and stakes, but paying spread_multiplier times the estimated half-spread."""
+    half_spread = half_spreads(markets.set_index("market_id")["spread_est"], config.MIN_SPREAD)
+    bet_half_spread = bets["market_id"].map(half_spread)
+    if bet_half_spread.isna().any():
+        raise ValueError("every bet needs the estimated spread of its market")
+    repriced = bets.copy()
+    repriced["cost"] = bets["cost"] + (spread_multiplier - 1) * bet_half_spread
+    return repriced
+
+
+def summarize(bets: pd.DataFrame) -> dict[str, float]:
+    if bets.empty:
+        return {"n_bets": 0, "final_capital_usd": config.INITIAL_CAPITAL_USD}
+    ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
+    return financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
+
+
+def plot_sensitivity(by_threshold: pd.DataFrame, by_spread: pd.DataFrame) -> plt.Figure:
+    figure, (threshold_axis, spread_axis) = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+    for color, (scenario, rows) in zip(
+        SERIES_COLORS, by_threshold.groupby("scenario"), strict=False
+    ):
+        threshold_axis.plot(
+            rows["threshold"], rows["return_per_dollar"], "o-", color=color, label=scenario
+        )
+    threshold_axis.set_xlabel("Seuil (gain espéré minimum par part, $)")
+    threshold_axis.set_ylabel("Rendement par dollar misé")
+    threshold_axis.set_title("Seuil fixe sur toute la période de test")
+    threshold_axis.legend(loc="lower right")
+
+    spread_axis.plot(
+        by_spread["spread_multiplier"], by_spread["return_per_dollar"], "o-", color=SERIES_COLORS[0]
+    )
+    spread_axis.set_xlabel("Demi-écart payé (multiple de l'estimé, mêmes paris)")
+    spread_axis.set_title("Seuil choisi chaque mois sur la validation")
+    for axis in (threshold_axis, spread_axis):
+        axis.axhline(0, linestyle="--", color=REFERENCE_COLOR)
+    return figure
+
+
+def main() -> None:
+    snapshots = tradable_markets(pd.read_parquet(config.dataset_path(full=True)))
+    predicted_folds = []
+    test_sets = []
+    for fold in monthly_folds(snapshots, config.MIN_TRAIN_MARKETS):
+        validation, test = fold_predictions(fold, price_only_model, PRICE_ONLY_FEATURES)
+        predicted_folds.append((fold.test_month, validation, test))
+        test_sets.append(test)
+    test_markets = pd.concat(test_sets, ignore_index=True)
+
+    threshold_rows = []
+    scenarios = {"Avant coûts": 0.0, "Après coûts": 1.0}
+    for scenario, spread_multiplier in scenarios.items():
+        for threshold in config.THRESHOLD_GRID:
+            bets = model_bets(test_markets, threshold, spread_multiplier, config.FEE_PER_SHARE)
+            threshold_rows.append({"scenario": scenario, "threshold": threshold, **summarize(bets)})
+    by_threshold = pd.DataFrame(threshold_rows)
+
+    tuned_bets, chosen = tuned_test_bets(predicted_folds, config.FEE_PER_SHARE)
+    months_without_bets = int(np.isinf(chosen["threshold"]).sum())
+    print(f"Thresholds chosen on validation ({months_without_bets} months without bets):")
+    print(chosen.set_index("test_month")["threshold"].to_string())
+    spread_rows = []
+    for spread_multiplier in config.SPREAD_MULTIPLIERS:
+        bets = pay_spread_multiple(tuned_bets, test_markets, spread_multiplier)
+        spread_rows.append({"spread_multiplier": spread_multiplier, **summarize(bets)})
+    by_spread = pd.DataFrame(spread_rows)
+
+    save_figure(plot_sensitivity(by_threshold, by_spread), "sensitivity")
+    print(by_threshold.round(4).to_string(index=False))
+    print(by_spread.round(4).to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
