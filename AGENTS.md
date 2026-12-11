@@ -35,7 +35,7 @@ Existe réellement :
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
-├── src/polymarket_ml/models.py     # MODELS : logistique prix seul et toutes variables (C réglé sur la validation)
+├── src/polymarket_ml/models.py     # MODELS : logistique prix seul, toutes variables, k-PPV (réglés sur la validation)
 ├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes (chaque modèle)
 ├── src/polymarket_ml/sensitivity.py  # seuil choisi par mois sur la validation ; sensibilité au seuil et à l'écart
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
@@ -43,7 +43,7 @@ Existe réellement :
 ├── tests/test_calibration.py       # table de calibration et bootstrap par événement
 ├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
 ├── tests/test_metrics.py           # Brier, log-loss et métriques financières calculés à la main
-├── tests/test_models.py            # anti-fuite (test, validation non fermée), catégorie inconnue au test
+├── tests/test_models.py            # anti-fuite (test, validation non fermée) ; catégorie inconnue au test
 ├── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
 └── tests/test_sensitivity.py       # choix du seuil sur la validation ; marchés pas encore fermés exclus
 ```
@@ -153,6 +153,11 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   avant le début du mois de test ; à égalité, le plus régularisé. Catégories : `OneHotEncoder` ajusté sur le
   train, les catégories de moins de `MIN_CATEGORY_MARKETS` marchés d'entraînement (et celles inconnues au
   train) partagent une colonne « infrequent ». Nouveau modèle : ajouter un `ModelSpec` à `MODELS`.
+- k-PPV (#25, 2026-12-11) : mêmes variables et même prétraitement que la logistique toutes variables,
+  `weights="uniform"` ; k choisi de la même façon dans `KNN_NEIGHBORS_GRID` (à égalité, le plus grand).
+  Probabilités à 0 ou 1 laissées telles quelles (pas de rognage) : 15 % des prédictions de test.
+  Figures : une couleur par modèle (`SERIES_COLORS`, 6 couleurs) ; sensibilité au seuil en trait plein
+  après coûts, pointillé avant coûts.
 - Non fixés : seuil de volume supplémentaire.
 
 ## Pipeline visé

@@ -11,6 +11,7 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
@@ -92,11 +93,29 @@ def logistic_c_grid() -> tuple[dict, ...]:
     return tuple(grid)
 
 
+def knn_model(n_neighbors: int) -> Pipeline:
+    """Share of YES among the n_neighbors closest training markets, on the scaled features."""
+    return Pipeline(
+        [
+            ("preprocess", all_features_preprocessing()),
+            ("model", KNeighborsClassifier(n_neighbors=n_neighbors, weights="uniform")),
+        ]
+    )
+
+
+def knn_grid() -> tuple[dict, ...]:
+    grid = []
+    for n_neighbors in config.KNN_NEIGHBORS_GRID:
+        grid.append({"n_neighbors": n_neighbors})
+    return tuple(grid)
+
+
 PRICE_ONLY = ModelSpec("Logistique prix seul", PRICE_ONLY_FEATURES, price_only_model)
 ALL_FEATURES_LOGISTIC = ModelSpec(
     "Logistique toutes variables", ALL_FEATURES, all_features_model, logistic_c_grid()
 )
-MODELS = (PRICE_ONLY, ALL_FEATURES_LOGISTIC)
+KNN = ModelSpec("k plus proches voisins", ALL_FEATURES, knn_model, knn_grid())
+MODELS = (PRICE_ONLY, ALL_FEATURES_LOGISTIC, KNN)
 
 
 def fit_fold_model(fold: Fold, spec: ModelSpec) -> tuple[Pipeline, dict]:
