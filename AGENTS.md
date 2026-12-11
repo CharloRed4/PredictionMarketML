@@ -36,16 +36,18 @@ Existe réellement :
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss ; référence du marché brut par mois de test
 ├── src/polymarket_ml/models.py     # logistique prix seul en walk-forward, comparée au marché
+├── src/polymarket_ml/backtest.py   # prix d'achat, décision avec rejet, Kelly fractionnel, simulateur de capital
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
 ├── tests/test_calibration.py       # table de calibration et bootstrap par événement
 ├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
 ├── tests/test_metrics.py           # Brier et log-loss calculés à la main
-└── tests/test_models.py            # prédictions indépendantes des étiquettes de test
+├── tests/test_models.py            # prédictions indépendantes des étiquettes de test
+└── tests/test_backtest.py          # prix d'achat, décision, Kelly et capital calculés à la main ; anti-fuite
 ```
 
-Prévu, pas encore créé : `notebooks/`, `poster/`, modules dans `src/polymarket_ml/` (modèles,
-backtest), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+Prévu, pas encore créé : `notebooks/`, `poster/`, autres modules dans `src/polymarket_ml/` (autres modèles,
+stratégies de référence et métriques financières du backtest, analyses), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
@@ -71,6 +73,7 @@ uv run python -m polymarket_ml.calibration --full # figures/calibration_global.p
 uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward (jeu complet)
 uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
 uv run python -m polymarket_ml.models             # logistique prix seul vs marché, par mois de test
+uv run python -m polymarket_ml.backtest           # backtest logistique prix seul, avant et après coûts
 # --force : recalcule les sorties existantes
 ```
 
@@ -129,6 +132,10 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   l'entrée des modèles. 15 % des `spread_est` connus sont négatifs : plancher à 1 tick (0,01, dans config.py).
   `volatility_recent` nulle : `SimpleImputer(strategy="median", add_indicator=True)` dans le Pipeline.
   `category` nulle : catégorie « inconnue » au one-hot.
+- Backtest (2026-12-10, `config.py`) : frais `FEE_PER_SHARE` = 0 $ par part (le coût est le demi-écart),
+  `BET_THRESHOLD` = 0,02 (provisoire, à régler sur la validation), quart de Kelly, capital initial 1 000 $.
+  Mise = fraction de Kelly × capital total (liquidités + mises engagées), plafonnée par les liquidités ;
+  une mise reste immobilisée jusqu'à `close_ts`.
 - Non fixés : seuil de volume supplémentaire, regroupement des catégories.
 
 ## Pipeline visé

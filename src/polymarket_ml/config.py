@@ -38,6 +38,15 @@ CONFIDENCE_LEVEL = 0.95
 # Test months with a smaller training set are skipped: 2023 has only ~30 markets a month.
 MIN_TRAIN_MARKETS = 1_000
 
+# Decided in #49: 15 % of spread estimates are negative, but a taker crosses at least one tick.
+MIN_SPREAD = 0.01
+# Polymarket charges no fee on most markets: the cost is the half-spread (sensitivity in #36).
+FEE_PER_SHARE = 0.0
+# Minimum expected gain per share to bet; provisional, to be tuned on validation months (#36).
+BET_THRESHOLD = 0.02
+KELLY_FRACTION = 0.25
+INITIAL_CAPITAL_USD = 1_000.0
+
 
 def dataset_path(full: bool) -> Path:
     suffix = "" if full else f"_sample_{SAMPLE_MONTH}"

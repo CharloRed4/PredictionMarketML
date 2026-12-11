@@ -108,6 +108,15 @@ Régression logistique sur le prix seul (recalibration du marché), comparée au
 uv run python -m polymarket_ml.models
 ```
 
+Backtest de la logistique prix seul sur les mois de test (acheter OUI, acheter NON ou ne rien faire,
+Kelly fractionnel, capital immobilisé jusqu'à la fermeture). Affiche, avant et après coûts (demi-écart + frais),
+le capital final, le rendement total, le nombre de paris financés et non financés, et la part de paris gagnants.
+Frais, seuil, fraction de Kelly et capital initial sont dans `config.py` :
+
+```bash
+uv run python -m polymarket_ml.backtest
+```
+
 Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
 `src/polymarket_ml/config.py`.
 
