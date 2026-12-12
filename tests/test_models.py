@@ -5,6 +5,7 @@ from polymarket_ml.models import (
     ALL_FEATURES,
     ALL_FEATURES_LOGISTIC,
     KNN,
+    MLP,
     PRICE_ONLY,
     all_features_model,
     fit_fold_model,
@@ -148,3 +149,42 @@ def test_given_unresolved_validation_outcomes_flipped_when_tuning_k_then_same_ch
     _, flipped_params = fit_fold_model(Fold(TEST_MONTH, train, flipped, test), KNN)
 
     assert original_params == flipped_params
+
+
+def test_given_flipped_test_outcomes_when_using_mlp_then_predictions_do_not_change():
+    train = featured_markets(400, seed=0, close_ts="2026-01-20")
+    validation = featured_markets(200, seed=1, close_ts="2026-02-20")
+    test = featured_markets(100, seed=2, close_ts="2026-03-20")
+    flipped = test.assign(y=1 - test["y"])
+
+    original = walk_forward_predictions([Fold(TEST_MONTH, train, validation, test)], MLP)
+    with_flipped = walk_forward_predictions([Fold(TEST_MONTH, train, validation, flipped)], MLP)
+
+    assert original["probability"].tolist() == with_flipped["probability"].tolist()
+
+
+def test_given_unresolved_validation_outcomes_flipped_when_tuning_mlp_then_same_choice():
+    train = featured_markets(400, seed=0, close_ts="2026-01-20")
+    resolved = featured_markets(100, seed=1, close_ts="2026-02-20")
+    unresolved = featured_markets(100, seed=3, close_ts="2026-03-05")
+    validation = pd.concat([resolved, unresolved], ignore_index=True)
+    flipped = validation.copy()
+    flipped.loc[flipped["close_ts"] >= TEST_MONTH.start_time.tz_localize("UTC"), "y"] ^= 1
+    test = featured_markets(100, seed=2, close_ts="2026-03-20")
+
+    _, original_params = fit_fold_model(Fold(TEST_MONTH, train, validation, test), MLP)
+    _, flipped_params = fit_fold_model(Fold(TEST_MONTH, train, flipped, test), MLP)
+
+    assert original_params == flipped_params
+
+
+def test_given_same_fold_when_fitting_mlp_twice_then_predictions_are_identical():
+    train = featured_markets(400, seed=0, close_ts="2026-01-20")
+    validation = featured_markets(200, seed=1, close_ts="2026-02-20")
+    test = featured_markets(100, seed=2, close_ts="2026-03-20")
+    fold = Fold(TEST_MONTH, train, validation, test)
+
+    first = walk_forward_predictions([fold], MLP)
+    second = walk_forward_predictions([fold], MLP)
+
+    assert first["probability"].tolist() == second["probability"].tolist()

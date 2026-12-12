@@ -35,7 +35,7 @@ Existe réellement :
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
-├── src/polymarket_ml/models.py     # MODELS : logistique prix seul, toutes variables, k-PPV (réglés sur la validation)
+├── src/polymarket_ml/models.py     # MODELS : logistique prix seul, toutes variables, k-PPV, PMC (réglés sur la validation)
 ├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes (chaque modèle)
 ├── src/polymarket_ml/sensitivity.py  # seuil choisi par mois sur la validation ; sensibilité au seuil et à l'écart
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
@@ -158,6 +158,10 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   Probabilités à 0 ou 1 laissées telles quelles (pas de rognage) : 15 % des prédictions de test.
   Figures : une couleur par modèle (`SERIES_COLORS`, 6 couleurs) ; sensibilité au seuil en trait plein
   après coûts, pointillé avant coûts.
+- PMC (#26, 2026-12-11) : `MLPClassifier` sur les mêmes variables et le même prétraitement,
+  `early_stopping=True` (10 % de l'entraînement tirés au hasard pour l'arrêt : ni validation ni test),
+  `random_state=RANDOM_SEED`. Grille `MLP_ALPHA_GRID` × `MLP_HIDDEN_LAYER_GRID` (une couche ; deux couches
+  ne faisaient pas mieux), choisie comme C et k. Pas de cache des prédictions : chaque script réentraîne tout.
 - Non fixés : seuil de volume supplémentaire.
 
 ## Pipeline visé
