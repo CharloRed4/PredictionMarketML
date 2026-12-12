@@ -31,7 +31,7 @@ Existe réellement :
 ├── src/polymarket_ml/config.py     # chemins et paramètres du pipeline (module partagé)
 ├── src/polymarket_ml/ingestion.py  # téléchargement + filtrage des marchés + extraction des transactions
 ├── src/polymarket_ml/snapshots.py  # instantanés + variables → data/processed/dataset.parquet
-├── src/polymarket_ml/calibration.py  # courbe de calibration du marché brut (IC bootstrap par événement)
+├── src/polymarket_ml/calibration.py  # calibration du marché brut : globale, par volume, catégorie, type (IC bootstrap)
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
@@ -40,7 +40,7 @@ Existe réellement :
 ├── src/polymarket_ml/sensitivity.py  # seuil choisi par mois sur la validation ; sensibilité au seuil et à l'écart
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
-├── tests/test_calibration.py       # table de calibration et bootstrap par événement
+├── tests/test_calibration.py       # table de calibration, bootstrap par événement, découpages par groupe
 ├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
 ├── tests/test_metrics.py           # Brier, log-loss et métriques financières calculés à la main
 ├── tests/test_models.py            # anti-fuite (test, validation non fermée) ; catégorie inconnue au test
@@ -71,7 +71,7 @@ uv run pytest                 # tests
 uv run python -m polymarket_ml.ingestion          # échantillon (mois SAMPLE_MONTH de config.py)
 uv run python -m polymarket_ml.ingestion --full   # tous les marchés
 uv run python -m polymarket_ml.snapshots          # table du modèle (échantillon ; --full pour tout)
-uv run python -m polymarket_ml.calibration --full # figures/calibration_global.pdf
+uv run python -m polymarket_ml.calibration --full # figures/calibration_{global,volume,category,market_type}.pdf
 uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward (jeu complet)
 uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
 uv run python -m polymarket_ml.models             # chaque modèle de MODELS vs marché, par mois de test
@@ -162,6 +162,12 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   `early_stopping=True` (10 % de l'entraînement tirés au hasard pour l'arrêt : ni validation ni test),
   `random_state=RANDOM_SEED`. Grille `MLP_ALPHA_GRID` × `MLP_HIDDEN_LAYER_GRID` (une couche ; deux couches
   ne faisaient pas mieux), choisie comme C et k. Pas de cache des prédictions : chaque script réentraîne tout.
+- Calibration par groupe (#20, 2026-12-12) : toute la table d'instantanés, 10 tranches de prix en quantiles
+  par groupe (`CALIBRATION_GROUP_BINS`). Volume = `volume_recent` en trois tranches (< 1 000 $, 1 000 à
+  10 000 $, 10 000 $ et plus ; `CALIBRATION_VOLUME_EDGES_USD`), jamais le volume total qui inclut le futur.
+  Catégorie : instantanés avant `CATEGORIES_END_DATE` (2026-04-28, fin de TimeSeventeen), les 5 plus
+  fréquentes (`CALIBRATION_TOP_CATEGORIES`), les autres regroupées dans « Autres » ; les 6 marchés sans
+  catégorie avant cette date sont exclus. Type : binaire simple / multi-issues.
 - Non fixés : seuil de volume supplémentaire.
 
 ## Pipeline visé

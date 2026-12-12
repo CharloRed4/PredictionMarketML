@@ -84,10 +84,13 @@ uv run python -m polymarket_ml.snapshots --full   # tous les marchés (~1 min)
 
 Sortie : `data/processed/dataset.parquet`, colonnes décrites dans `AGENTS.md` (contrat de la table d'instantanés).
 
-Courbe de calibration du marché brut (question 1) :
+Courbes de calibration du marché brut (question 1), globale puis par volume des 7 jours avant
+l'instantané, par catégorie (instantanés avant le 2026-04-28) et par type de marché :
 
 ```bash
-uv run python -m polymarket_ml.calibration --full   # figures/calibration_global.pdf
+uv run python -m polymarket_ml.calibration --full
+# figures/calibration_global.pdf, calibration_volume.pdf, calibration_category.pdf,
+# calibration_market_type.pdf
 ```
 
 Découpage walk-forward mensuel (affiche la taille de chaque pli ; utilise le jeu complet) :

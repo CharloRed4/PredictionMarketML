@@ -34,6 +34,14 @@ RANDOM_SEED = 42
 CALIBRATION_BINS = 20
 BOOTSTRAP_SAMPLES = 1_000
 CONFIDENCE_LEVEL = 0.95
+# Decided in #20: per-group curves have fewer markets, so fewer bins keep each point stable.
+CALIBRATION_GROUP_BINS = 10
+# volume_recent (7 d before the snapshot), not the lifetime volume that includes the future.
+CALIBRATION_VOLUME_EDGES_USD = (1_000.0, 10_000.0)
+# More than 300 fine labels: the most frequent get a panel each, the rest are pooled.
+CALIBRATION_TOP_CATEGORIES = 5
+# The TimeSeventeen categories stop here: later snapshots almost never have a category.
+CATEGORIES_END_DATE = "2026-04-28"
 
 # Test months with a smaller training set are skipped: 2023 has only ~30 markets a month.
 MIN_TRAIN_MARKETS = 1_000
