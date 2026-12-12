@@ -11,6 +11,8 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
@@ -92,11 +94,62 @@ def logistic_c_grid() -> tuple[dict, ...]:
     return tuple(grid)
 
 
+def knn_model(n_neighbors: int) -> Pipeline:
+    """Share of YES among the n_neighbors closest training markets, on the scaled features."""
+    return Pipeline(
+        [
+            ("preprocess", all_features_preprocessing()),
+            ("model", KNeighborsClassifier(n_neighbors=n_neighbors, weights="uniform")),
+        ]
+    )
+
+
+def knn_grid() -> tuple[dict, ...]:
+    grid = []
+    for n_neighbors in config.KNN_NEIGHBORS_GRID:
+        grid.append({"n_neighbors": n_neighbors})
+    return tuple(grid)
+
+
 PRICE_ONLY = ModelSpec("Logistique prix seul", PRICE_ONLY_FEATURES, price_only_model)
 ALL_FEATURES_LOGISTIC = ModelSpec(
     "Logistique toutes variables", ALL_FEATURES, all_features_model, logistic_c_grid()
 )
-MODELS = (PRICE_ONLY, ALL_FEATURES_LOGISTIC)
+
+
+def mlp_model(hidden_layer_sizes: tuple[int, ...], alpha: float) -> Pipeline:
+    """Multilayer perceptron on the same preprocessed features as the other models.
+
+    early_stopping holds out a random 10 % of the training set to decide when to stop: it never sees
+    the validation or test months, so the random draw leaks nothing from the future.
+    """
+    return Pipeline(
+        [
+            ("preprocess", all_features_preprocessing()),
+            (
+                "model",
+                MLPClassifier(
+                    hidden_layer_sizes=hidden_layer_sizes,
+                    alpha=alpha,
+                    early_stopping=True,
+                    random_state=config.RANDOM_SEED,
+                ),
+            ),
+        ]
+    )
+
+
+def mlp_grid() -> tuple[dict, ...]:
+    grid = []
+    for alpha in config.MLP_ALPHA_GRID:
+        for hidden_layer_sizes in config.MLP_HIDDEN_LAYER_GRID:
+            grid.append({"hidden_layer_sizes": hidden_layer_sizes, "alpha": alpha})
+    return tuple(grid)
+
+
+KNN = ModelSpec("k plus proches voisins", ALL_FEATURES, knn_model, knn_grid())
+MLP = ModelSpec("Perceptron multicouche", ALL_FEATURES, mlp_model, mlp_grid())
+MODELS = (PRICE_ONLY, ALL_FEATURES_LOGISTIC, KNN, MLP)
 
 
 def fit_fold_model(fold: Fold, spec: ModelSpec) -> tuple[Pipeline, dict]:

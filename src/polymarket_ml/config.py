@@ -41,6 +41,13 @@ MIN_TRAIN_MARKETS = 1_000
 # Decided in #24: C is chosen per test month on the resolved validation markets. Ordered from the
 # most regularized, so ties go to the simpler model.
 LOGISTIC_C_GRID = (0.01, 0.1, 1.0, 10.0)
+# Decided in #25: k chosen like C. A small k gives many probabilities of exactly 0 or 1 (23 % at
+# k = 25 on the largest fold), which the validation log-loss punishes. Most smoothed first.
+KNN_NEIGHBORS_GRID = (400, 200, 100, 50, 25)
+# Decided in #26: on the largest fold every candidate is within 0.003 of validation log-loss and two
+# layers do no better than one. Simplest first (strongest penalty, smallest layer) so ties keep it.
+MLP_ALPHA_GRID = (1.0, 1e-4)
+MLP_HIDDEN_LAYER_GRID = ((16,), (32,))
 # Categories with fewer training markets share one "infrequent" column (> 30 categories, long tail).
 MIN_CATEGORY_MARKETS = 100
 

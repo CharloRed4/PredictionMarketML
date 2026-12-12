@@ -121,17 +121,23 @@ def summarize(bets: pd.DataFrame) -> dict[str, float]:
 
 def plot_sensitivity(by_threshold: pd.DataFrame, by_spread: pd.DataFrame) -> plt.Figure:
     figure, (threshold_axis, spread_axis) = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
-    threshold_series = by_threshold.groupby(["model", "scenario"], sort=False)
-    if threshold_series.ngroups > len(SERIES_COLORS):
-        raise ValueError("more curves than SERIES_COLORS: add colors in plotting.py")
-    for color, ((model, scenario), rows) in zip(SERIES_COLORS, threshold_series, strict=False):
-        threshold_axis.plot(
-            rows["threshold"],
-            rows["return_per_dollar"],
-            "o-",
-            color=color,
-            label=f"{model}, {scenario.lower()}",
-        )
+    models = by_threshold["model"].unique()
+    if len(models) > len(SERIES_COLORS):
+        raise ValueError("more models than SERIES_COLORS: add colors in plotting.py")
+    # One color per model; the line style tells the cost scenario apart.
+    line_styles = {"Avant coûts": "o--", "Après coûts": "o-"}
+    for color, model in zip(SERIES_COLORS, models, strict=False):
+        for scenario, line_style in line_styles.items():
+            rows = by_threshold[
+                (by_threshold["model"] == model) & (by_threshold["scenario"] == scenario)
+            ]
+            threshold_axis.plot(
+                rows["threshold"],
+                rows["return_per_dollar"],
+                line_style,
+                color=color,
+                label=f"{model}, {scenario.lower()}",
+            )
     threshold_axis.set_xlabel("Seuil (gain espéré minimum par part, $)")
     threshold_axis.set_ylabel("Rendement par dollar misé")
     threshold_axis.set_title("Seuil fixe sur toute la période de test")

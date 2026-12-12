@@ -11,7 +11,7 @@ from polymarket_ml import config  # noqa: E402
 MARKET_COLOR = "#1f4e79"
 REFERENCE_COLOR = "#888888"
 # Several series on one figure (strategies, models): the model of interest takes the first color.
-SERIES_COLORS = ("#c55a11", MARKET_COLOR, "#548235", "#7030a0")
+SERIES_COLORS = ("#c55a11", MARKET_COLOR, "#548235", "#7030a0", "#c00000", "#00838f")
 
 plt.rcParams.update(
     {
