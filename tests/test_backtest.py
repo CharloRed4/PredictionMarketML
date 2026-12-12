@@ -151,6 +151,25 @@ def test_given_bets_opening_together_beyond_cash_when_simulating_then_stakes_shr
     assert ledger["stake_usd"].tolist() == pytest.approx([50.0, 25.0, 25.0])
 
 
+@pytest.mark.filterwarnings("error")
+def test_given_ruined_strategy_when_new_bets_open_then_stakes_and_capital_stay_at_zero():
+    # Fractions chosen so that the shrunk stakes do not sum back to exactly 0 in floating point.
+    bets = pd.DataFrame(
+        [
+            bet("a", "2026-01-01", "2026-01-03", side="yes", y=0, cost=0.5, fraction=0.1),
+            bet("b", "2026-01-01", "2026-01-02", side="yes", y=0, cost=0.5, fraction=0.3),
+            bet("c", "2026-01-01", "2026-01-02", side="yes", y=0, cost=0.5, fraction=1.0),
+            bet("d", "2026-01-05", "2026-01-06", side="yes", y=1, cost=0.5, fraction=0.25),
+            bet("e", "2026-01-05", "2026-01-07", side="no", y=1, cost=0.5, fraction=0.25),
+        ]
+    )
+
+    ledger, capital = simulate_capital(bets, initial_capital=100.0)
+
+    assert ledger["stake_usd"].iloc[3:].tolist() == [0.0, 0.0]
+    assert capital["capital_usd"].iloc[2:].tolist() == [0.0, 0.0, 0.0, 0.0]
+
+
 def reference_markets(prices: list[float]) -> pd.DataFrame:
     market_ids = []
     for index in range(len(prices)):

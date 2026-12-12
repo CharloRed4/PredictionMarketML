@@ -125,7 +125,7 @@ def simulate_capital(
 
     The stake is a fraction of total capital (cash plus open stakes at cost). When the bets opening
     at one instant want more than the cash, all their stakes shrink by the same factor, so no bet is
-    favored by its position in the table.
+    favored by its position in the table. A ruined strategy (total capital at 0) stakes nothing.
     """
     won = side_won(bets).to_numpy()
     stake_fraction = bets["stake_fraction"].to_numpy()
@@ -134,6 +134,7 @@ def simulate_capital(
     payouts = np.zeros(len(bets))
     cash = initial_capital
     locked = 0.0
+    funded_open_bets = 0
     capital_rows = []
 
     for timestamp, events in bet_events(bets).groupby("timestamp", sort=True):
@@ -142,9 +143,15 @@ def simulate_capital(
                 payouts[bet] = stakes[bet] / cost[bet]
             cash += payouts[bet]
             locked -= stakes[bet]
+            if stakes[bet] > 0:
+                funded_open_bets -= 1
+        if funded_open_bets == 0:
+            # Subtracting the stakes one by one leaves a rounding residue (about 1e-15) that would
+            # make a ruined capital slightly negative, then give negative stakes.
+            locked = 0.0
 
         opening = events.loc[events["order"] == 1, "bet"].to_numpy()
-        wanted = stake_fraction[opening] * (cash + locked)
+        wanted = stake_fraction[opening] * max(cash + locked, 0.0)
         if wanted.sum() > cash:
             stakes[opening] = wanted * (cash / wanted.sum())
             locked += cash
@@ -154,6 +161,7 @@ def simulate_capital(
             stakes[opening] = wanted
             cash -= wanted.sum()
             locked += wanted.sum()
+        funded_open_bets += int((stakes[opening] > 0).sum())
         capital_rows.append({"timestamp": timestamp, "capital_usd": cash + locked})
 
     ledger = bets.copy()
