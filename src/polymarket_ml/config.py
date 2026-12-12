@@ -38,6 +38,12 @@ CONFIDENCE_LEVEL = 0.95
 # Test months with a smaller training set are skipped: 2023 has only ~30 markets a month.
 MIN_TRAIN_MARKETS = 1_000
 
+# Decided in #24: C is chosen per test month on the resolved validation markets. Ordered from the
+# most regularized, so ties go to the simpler model.
+LOGISTIC_C_GRID = (0.01, 0.1, 1.0, 10.0)
+# Categories with fewer training markets share one "infrequent" column (> 30 categories, long tail).
+MIN_CATEGORY_MARKETS = 100
+
 # Decided in #49: 15 % of spread estimates are negative, but a taker crosses at least one tick.
 MIN_SPREAD = 0.01
 # Polymarket charges no fee on most markets: the cost is the half-spread (sensitivity in #36).

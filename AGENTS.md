@@ -35,15 +35,15 @@ Existe réellement :
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
 ├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
-├── src/polymarket_ml/models.py     # logistique prix seul en walk-forward, comparée au marché
-├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes
+├── src/polymarket_ml/models.py     # MODELS : logistique prix seul et toutes variables (C réglé sur la validation)
+├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes (chaque modèle)
 ├── src/polymarket_ml/sensitivity.py  # seuil choisi par mois sur la validation ; sensibilité au seuil et à l'écart
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
 ├── tests/test_calibration.py       # table de calibration et bootstrap par événement
 ├── tests/test_walk_forward.py      # événements non coupés, entraînement sur marchés déjà résolus
 ├── tests/test_metrics.py           # Brier, log-loss et métriques financières calculés à la main
-├── tests/test_models.py            # prédictions indépendantes des étiquettes de test
+├── tests/test_models.py            # anti-fuite (test, validation non fermée), catégorie inconnue au test
 ├── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
 └── tests/test_sensitivity.py       # choix du seuil sur la validation ; marchés pas encore fermés exclus
 ```
@@ -74,7 +74,7 @@ uv run python -m polymarket_ml.snapshots          # table du modèle (échantill
 uv run python -m polymarket_ml.calibration --full # figures/calibration_global.pdf
 uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward (jeu complet)
 uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
-uv run python -m polymarket_ml.models             # logistique prix seul vs marché, par mois de test
+uv run python -m polymarket_ml.models             # chaque modèle de MODELS vs marché, par mois de test
 uv run python -m polymarket_ml.backtest           # backtest + références, avant/après coûts ; figures/backtest_capital.pdf
 uv run python -m polymarket_ml.sensitivity        # seuil choisi sur la validation, sensibilité ; figures/sensitivity.pdf
 # --force : recalcule les sorties existantes
@@ -147,7 +147,13 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   final sur le mois de validation, en ne gardant que les marchés de validation fermés avant le début du mois
   de test ; à égalité, le seuil le plus strict. Hypothèses d'écart : la stratégie décide toujours avec
   l'écart estimé (mêmes paris) ; seul le demi-écart payé est multiplié par `SPREAD_MULTIPLIERS`.
-- Non fixés : seuil de volume supplémentaire, regroupement des catégories.
+- Logistique toutes variables (#24, 2026-12-11) : variables `logit_price`, `spread_est`, `volume_recent`,
+  `n_trades_recent`, `market_age_days` (ces trois en `log1p`), `volatility_recent`, `category`, `market_type`.
+  C choisi pour chaque mois de test dans `LOGISTIC_C_GRID` par log-loss sur les marchés de validation fermés
+  avant le début du mois de test ; à égalité, le plus régularisé. Catégories : `OneHotEncoder` ajusté sur le
+  train, les catégories de moins de `MIN_CATEGORY_MARKETS` marchés d'entraînement (et celles inconnues au
+  train) partagent une colonne « infrequent ». Nouveau modèle : ajouter un `ModelSpec` à `MODELS`.
+- Non fixés : seuil de volume supplémentaire.
 
 ## Pipeline visé
 

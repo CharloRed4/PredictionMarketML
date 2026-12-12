@@ -1,7 +1,7 @@
 """Betting simulation on the walk-forward test months: buy YES, buy NO or abstain, fractional Kelly.
 
-The model is compared with naive references (always the favorite, always the longshot), before and
-after costs; the capital curves go to figures/backtest_capital.pdf.
+Each model of models.MODELS is compared with naive references (always the favorite, always the
+longshot), before and after costs; the capital curves go to figures/backtest_capital.pdf.
 
 Usage: uv run python -m polymarket_ml.backtest
 """
@@ -11,7 +11,7 @@ import pandas as pd
 
 from polymarket_ml import config
 from polymarket_ml.metrics import financial_metrics
-from polymarket_ml.models import PRICE_ONLY_FEATURES, price_only_model, walk_forward_predictions
+from polymarket_ml.models import MODELS, ModelSpec, walk_forward_predictions
 from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
 from polymarket_ml.walk_forward import monthly_folds, tradable_markets
 
@@ -171,6 +171,8 @@ def plot_capital_curves(
         axis.axhline(
             initial_capital, linestyle="--", color=REFERENCE_COLOR, label="Capital initial"
         )
+        if len(strategies) > len(SERIES_COLORS):
+            raise ValueError("more strategies than SERIES_COLORS: add colors in plotting.py")
         for color, (strategy, capital) in zip(SERIES_COLORS, strategies.items(), strict=False):
             axis.step(
                 capital["timestamp"],
@@ -187,10 +189,9 @@ def plot_capital_curves(
     return figure
 
 
-def load_test_markets() -> pd.DataFrame:
-    snapshots = tradable_markets(pd.read_parquet(config.dataset_path(full=True)))
+def load_test_markets(snapshots: pd.DataFrame, spec: ModelSpec) -> pd.DataFrame:
     folds = monthly_folds(snapshots, config.MIN_TRAIN_MARKETS)
-    predictions = walk_forward_predictions(folds, price_only_model, PRICE_ONLY_FEATURES)
+    predictions = walk_forward_predictions(folds, spec)
     timing = snapshots[["market_id", "snapshot_ts", "close_ts", "spread_est"]]
     markets = predictions.merge(timing, on="market_id", how="inner", validate="one_to_one")
     if len(markets) != len(predictions):
@@ -200,44 +201,61 @@ def load_test_markets() -> pd.DataFrame:
     return markets
 
 
+def load_test_markets_by_model(snapshots: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Test markets with each model's P(YES); every model must cover the same markets."""
+    markets_by_model = {}
+    for spec in MODELS:
+        markets_by_model[spec.name] = load_test_markets(snapshots, spec)
+    market_ids = None
+    for markets in markets_by_model.values():
+        if market_ids is not None and set(markets["market_id"]) != market_ids:
+            raise ValueError("models were tested on different markets")
+        market_ids = set(markets["market_id"])
+    return markets_by_model
+
+
 def strategy_bets(
-    markets: pd.DataFrame, half_spread: pd.Series, fee_per_share: float
+    markets_by_model: dict[str, pd.DataFrame], spread_multiplier: float, fee_per_share: float
 ) -> dict[str, pd.DataFrame]:
-    """The model's bets and those of the naive references, under the same costs."""
-    return {
-        "Logistique prix seul": plan_bets(
+    """Each model's bets, then those of the naive references, under the same costs."""
+    bets = {}
+    for name, markets in markets_by_model.items():
+        half_spread = half_spreads(markets["spread_est"], config.MIN_SPREAD) * spread_multiplier
+        bets[name] = plan_bets(
             markets, half_spread, fee_per_share, config.BET_THRESHOLD, config.KELLY_FRACTION
-        ),
-        "Toujours le favori": reference_bets(
-            markets, half_spread, fee_per_share, True, config.REFERENCE_STAKE_FRACTION
-        ),
-        "Toujours le longshot": reference_bets(
-            markets, half_spread, fee_per_share, False, config.REFERENCE_STAKE_FRACTION
-        ),
-    }
+        )
+    # The references ignore the model: any model's table gives the same markets and prices.
+    markets = next(iter(markets_by_model.values()))
+    half_spread = half_spreads(markets["spread_est"], config.MIN_SPREAD) * spread_multiplier
+    bets["Toujours le favori"] = reference_bets(
+        markets, half_spread, fee_per_share, True, config.REFERENCE_STAKE_FRACTION
+    )
+    bets["Toujours le longshot"] = reference_bets(
+        markets, half_spread, fee_per_share, False, config.REFERENCE_STAKE_FRACTION
+    )
+    return bets
 
 
 def main() -> None:
-    markets = load_test_markets()
+    snapshots = tradable_markets(pd.read_parquet(config.dataset_path(full=True)))
+    markets_by_model = load_test_markets_by_model(snapshots)
     scenarios = {
-        "Avant coûts": (pd.Series(0.0, index=markets.index), 0.0),
-        "Après coûts (demi-écart + frais)": (
-            half_spreads(markets["spread_est"], config.MIN_SPREAD),
-            config.FEE_PER_SHARE,
-        ),
+        "Avant coûts": (0.0, 0.0),
+        "Après coûts (demi-écart + frais)": (1.0, config.FEE_PER_SHARE),
     }
     rows = []
     curves = {}
-    for scenario, (half_spread, fee_per_share) in scenarios.items():
+    for scenario, (spread_multiplier, fee_per_share) in scenarios.items():
         curves[scenario] = {}
-        for strategy, bets in strategy_bets(markets, half_spread, fee_per_share).items():
+        bets_by_strategy = strategy_bets(markets_by_model, spread_multiplier, fee_per_share)
+        for strategy, bets in bets_by_strategy.items():
             ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
             curves[scenario][strategy] = capital
             metrics = financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
             rows.append({"scenario": scenario, "strategy": strategy, **metrics})
 
     save_figure(plot_capital_curves(curves, config.INITIAL_CAPITAL_USD), "backtest_capital")
-    print(f"{len(markets)} test markets")
+    print(f"{len(next(iter(markets_by_model.values())))} test markets")
     print(pd.DataFrame(rows).round(4).to_string(index=False))
 
 
