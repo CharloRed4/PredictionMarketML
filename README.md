@@ -99,6 +99,11 @@ Découpage walk-forward mensuel (affiche la taille de chaque pli ; utilise le je
 uv run python -m polymarket_ml.walk_forward
 ```
 
+Les modèles et le backtest gardent seulement les marchés avec un écart estimé et au moins 1 000 $ échangés
+dans les 7 jours avant l'instantané (`MIN_RECENT_VOLUME_USD`). Les résultats globaux des commandes suivantes
+sont donnés deux fois, avec et sans septembre 2026 (`ATYPICAL_TEST_MONTH`), un mois rempli de marchés de tennis
+dont l'instantané tombe au début du match.
+
 Référence à battre : Brier et log-loss du prix brut sur chaque mois de test, puis sur tous les mois :
 
 ```bash

@@ -33,7 +33,7 @@ Existe réellement :
 ├── src/polymarket_ml/snapshots.py  # instantanés + variables → data/processed/dataset.parquet
 ├── src/polymarket_ml/calibration.py  # calibration du marché brut : globale, par volume, catégorie, type (IC bootstrap)
 ├── src/polymarket_ml/plotting.py   # style commun des figures (module partagé), sauvegarde PDF dans figures/
-├── src/polymarket_ml/walk_forward.py  # filtre de liquidité + plis mensuels (train / validation M−1 / test M)
+├── src/polymarket_ml/walk_forward.py  # filtre de liquidité, plis mensuels (train / validation M−1 / test M), périodes avec/sans 2026-09
 ├── src/polymarket_ml/metrics.py    # Brier, log-loss, référence du marché brut ; métriques financières du backtest
 ├── src/polymarket_ml/models.py     # MODELS : logistique prix seul, toutes variables, k-PPV, PMC (réglés sur la validation)
 ├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes (chaque modèle)
@@ -135,14 +135,23 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   l'entrée des modèles. 15 % des `spread_est` connus sont négatifs : plancher à 1 tick (0,01, dans config.py).
   `volatility_recent` nulle : `SimpleImputer(strategy="median", add_indicator=True)` dans le Pipeline.
   `category` nulle : catégorie « inconnue » au one-hot.
+- Filtre de volume (2026-12-12, issue #59) : `volume_recent` ≥ `MIN_RECENT_VOLUME_USD` (1 000 $ sur les 7 j avant
+  l'instantané), appliqué dans `tradable_markets` avec le filtre sur `spread_est`. Ce volume est connu au moment
+  de parier, contrairement au volume total du pré-filtre. `dataset.parquet` et les courbes de calibration
+  gardent tous les marchés. Restent 17 947 marchés de test, de novembre 2024 à octobre 2026 (les mois
+  précédents ont moins de `MIN_TRAIN_MARKETS` marchés d'entraînement).
+- Septembre 2026 (2026-12-12, issue #58) : marchés de tennis « Completed Match » gardés, mais `metrics`, `models`,
+  `backtest` et `sensitivity` donnent les résultats globaux avec et sans ce mois (`ATYPICAL_TEST_MONTH`,
+  `reporting_periods`). Ne jamais citer un résultat global sans les deux. Les exclure après avoir vu les
+  résultats de test serait un choix a posteriori. Leur `end_date` est 7 j après le match, donc l'instantané tombe
+  au début du match ; après le filtre de volume, ils sont 471 des 1 439 marchés de septembre (et 49 des 70
+  d'octobre, gardé dans les deux cas).
 - Backtest (2026-12-10, `config.py`) : frais `FEE_PER_SHARE` = 0 $ par part (le coût est le demi-écart),
   `BET_THRESHOLD` = 0,02 (provisoire, à régler sur la validation), quart de Kelly, capital initial 1 000 $.
   Mise = fraction × capital total (liquidités + mises engagées) ; une mise reste immobilisée jusqu'à `close_ts`.
   Les paris ouverts au même instant qui demandent plus que les liquidités sont tous réduits du même facteur.
   Références (#33) : toujours le favori / toujours le longshot sur chaque marché de test, mêmes coûts,
   `REFERENCE_STAKE_FRACTION` = 1 % du capital par pari ; part achetée au-dessus de 1 $ exclue.
-  Septembre 2026 : ~1 000 marchés de tennis « Completed Match » ; leur `end_date` est 7 j après le match,
-  donc l'instantané tombe au début du match.
   Seuil (#36) : choisi pour chaque mois de test parmi `THRESHOLD_GRID` (ou « ne pas parier ») selon le capital
   final sur le mois de validation, en ne gardant que les marchés de validation fermés avant le début du mois
   de test ; à égalité, le seuil le plus strict. Hypothèses d'écart : la stratégie décide toujours avec
@@ -168,7 +177,6 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   Catégorie : instantanés avant `CATEGORIES_END_DATE` (2026-04-28, fin de TimeSeventeen), les 5 plus
   fréquentes (`CALIBRATION_TOP_CATEGORIES`), les autres regroupées dans « Autres » ; les 6 marchés sans
   catégorie avant cette date sont exclus. Type : binaire simple / multi-issues.
-- Non fixés : seuil de volume supplémentaire.
 
 ## Pipeline visé
 

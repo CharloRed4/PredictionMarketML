@@ -13,7 +13,7 @@ from polymarket_ml import config
 from polymarket_ml.metrics import financial_metrics
 from polymarket_ml.models import MODELS, ModelSpec, walk_forward_predictions
 from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
-from polymarket_ml.walk_forward import monthly_folds, tradable_markets
+from polymarket_ml.walk_forward import monthly_folds, reporting_periods, tradable_markets
 
 BET_COLUMNS = ["market_id", "snapshot_ts", "close_ts", "price_last", "probability", "y"]
 
@@ -173,9 +173,12 @@ def simulate_capital(
 def plot_capital_curves(
     curves: dict[str, dict[str, pd.DataFrame]], initial_capital: float
 ) -> plt.Figure:
-    """One panel per cost scenario, one curve per strategy."""
-    figure, axes = plt.subplots(1, len(curves), figsize=(12, 4.5), sharey=True)
-    for axis, (scenario, strategies) in zip(axes, curves.items(), strict=True):
+    """One panel per reporting period (rows) and cost scenario (columns), one curve per strategy."""
+    n_rows = len(curves) // 2
+    figure, axes = plt.subplots(
+        n_rows, 2, figsize=(12, 4.5 * n_rows), sharey=True, layout="constrained"
+    )
+    for axis, (scenario, strategies) in zip(axes.flat, curves.items(), strict=True):
         axis.axhline(
             initial_capital, linestyle="--", color=REFERENCE_COLOR, label="Capital initial"
         )
@@ -192,8 +195,9 @@ def plot_capital_curves(
         axis.set_title(scenario)
         axis.set_yscale("log")
         axis.tick_params(axis="x", labelrotation=30)
-    axes[0].set_ylabel("Capital ($, échelle log)")
-    axes[0].legend(loc="upper left")
+    for axis in axes[:, 0]:
+        axis.set_ylabel("Capital ($, échelle log)")
+    figure.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
     return figure
 
 
@@ -220,6 +224,17 @@ def load_test_markets_by_model(snapshots: pd.DataFrame) -> dict[str, pd.DataFram
             raise ValueError("models were tested on different markets")
         market_ids = set(markets["market_id"])
     return markets_by_model
+
+
+def markets_by_period(
+    markets_by_model: dict[str, pd.DataFrame],
+) -> dict[str, dict[str, pd.DataFrame]]:
+    """Each model's test markets, for each reporting period."""
+    periods = {}
+    for name, markets in markets_by_model.items():
+        for period, period_markets in reporting_periods(markets).items():
+            periods.setdefault(period, {})[name] = period_markets
+    return periods
 
 
 def strategy_bets(
@@ -253,17 +268,22 @@ def main() -> None:
     }
     rows = []
     curves = {}
-    for scenario, (spread_multiplier, fee_per_share) in scenarios.items():
-        curves[scenario] = {}
-        bets_by_strategy = strategy_bets(markets_by_model, spread_multiplier, fee_per_share)
-        for strategy, bets in bets_by_strategy.items():
-            ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
-            curves[scenario][strategy] = capital
-            metrics = financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
-            rows.append({"scenario": scenario, "strategy": strategy, **metrics})
+    for period, period_markets in markets_by_period(markets_by_model).items():
+        for scenario, (spread_multiplier, fee_per_share) in scenarios.items():
+            panel = f"{scenario}, {period.lower()}"
+            curves[panel] = {}
+            bets_by_strategy = strategy_bets(period_markets, spread_multiplier, fee_per_share)
+            for strategy, bets in bets_by_strategy.items():
+                ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
+                curves[panel][strategy] = capital
+                metrics = financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
+                rows.append(
+                    {"period": period, "scenario": scenario, "strategy": strategy, **metrics}
+                )
 
     save_figure(plot_capital_curves(curves, config.INITIAL_CAPITAL_USD), "backtest_capital")
-    print(f"{len(next(iter(markets_by_model.values())))} test markets")
+    for period, period_markets in markets_by_period(markets_by_model).items():
+        print(f"{period}: {len(next(iter(period_markets.values())))} test markets")
     print(pd.DataFrame(rows).round(4).to_string(index=False))
 
 

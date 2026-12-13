@@ -22,6 +22,7 @@ from polymarket_ml.walk_forward import (
     Fold,
     fold_test_start,
     monthly_folds,
+    reporting_periods,
     resolved_before,
     tradable_markets,
 )
@@ -119,41 +120,70 @@ def summarize(bets: pd.DataFrame) -> dict[str, float]:
     return financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
 
 
-def plot_sensitivity(by_threshold: pd.DataFrame, by_spread: pd.DataFrame) -> plt.Figure:
-    figure, (threshold_axis, spread_axis) = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
-    models = by_threshold["model"].unique()
-    if len(models) > len(SERIES_COLORS):
-        raise ValueError("more models than SERIES_COLORS: add colors in plotting.py")
+def plot_threshold_sweep(axis: plt.Axes, by_threshold: pd.DataFrame, period: str) -> None:
     # One color per model; the line style tells the cost scenario apart.
     line_styles = {"Avant coûts": "o--", "Après coûts": "o-"}
-    for color, model in zip(SERIES_COLORS, models, strict=False):
+    for color, model in zip(SERIES_COLORS, by_threshold["model"].unique(), strict=False):
         for scenario, line_style in line_styles.items():
             rows = by_threshold[
                 (by_threshold["model"] == model) & (by_threshold["scenario"] == scenario)
             ]
-            threshold_axis.plot(
+            axis.plot(
                 rows["threshold"],
                 rows["return_per_dollar"],
                 line_style,
                 color=color,
                 label=f"{model}, {scenario.lower()}",
             )
-    threshold_axis.set_xlabel("Seuil (gain espéré minimum par part, $)")
-    threshold_axis.set_ylabel("Rendement par dollar misé")
-    threshold_axis.set_title("Seuil fixe sur toute la période de test")
-    threshold_axis.legend(loc="lower right")
+    axis.axhline(0, linestyle="--", color=REFERENCE_COLOR)
+    axis.set_xlabel("Seuil (gain espéré minimum par part, $)")
+    axis.set_ylabel("Rendement par dollar misé")
+    axis.set_title(f"Seuil fixe, {period.lower()}")
 
+
+def plot_spread_sweep(axis: plt.Axes, by_spread: pd.DataFrame, period: str) -> None:
     spread_series = by_spread.groupby("model", sort=False)
     for color, (model, rows) in zip(SERIES_COLORS, spread_series, strict=False):
-        spread_axis.plot(
+        axis.plot(
             rows["spread_multiplier"], rows["return_per_dollar"], "o-", color=color, label=model
         )
-    spread_axis.set_xlabel("Demi-écart payé (multiple de l'estimé, mêmes paris)")
-    spread_axis.set_title("Seuil choisi chaque mois sur la validation")
-    spread_axis.legend(loc="lower left")
-    for axis in (threshold_axis, spread_axis):
-        axis.axhline(0, linestyle="--", color=REFERENCE_COLOR)
+    axis.axhline(0, linestyle="--", color=REFERENCE_COLOR)
+    axis.set_xlabel("Demi-écart payé (multiple de l'estimé, mêmes paris)")
+    axis.set_title(f"Seuil choisi sur la validation, {period.lower()}")
+
+
+def plot_sensitivity(by_threshold: pd.DataFrame, by_spread: pd.DataFrame) -> plt.Figure:
+    """One row per reporting period: threshold sweep, then spread sweep."""
+    if by_threshold["model"].nunique() > len(SERIES_COLORS):
+        raise ValueError("more models than SERIES_COLORS: add colors in plotting.py")
+    periods = by_threshold["period"].unique()
+    figure, axes = plt.subplots(
+        len(periods), 2, figsize=(12, 4.5 * len(periods)), squeeze=False, layout="constrained"
+    )
+    for (threshold_axis, spread_axis), period in zip(axes, periods, strict=True):
+        plot_threshold_sweep(threshold_axis, by_threshold[by_threshold["period"] == period], period)
+        plot_spread_sweep(spread_axis, by_spread[by_spread["period"] == period], period)
+    # The spread panels use the same colors, so the threshold panel's legend covers both.
+    figure.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=2)
     return figure
+
+
+def threshold_sweep(test_markets: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    scenarios = {"Avant coûts": 0.0, "Après coûts": 1.0}
+    for scenario, spread_multiplier in scenarios.items():
+        for threshold in config.THRESHOLD_GRID:
+            bets = model_bets(test_markets, threshold, spread_multiplier, config.FEE_PER_SHARE)
+            rows.append({"scenario": scenario, "threshold": threshold, **summarize(bets)})
+    return pd.DataFrame(rows)
+
+
+def spread_sweep(tuned_bets: pd.DataFrame, test_markets: pd.DataFrame) -> pd.DataFrame:
+    rows = []
+    for spread_multiplier in config.SPREAD_MULTIPLIERS:
+        bets = pay_spread_multiple(tuned_bets, test_markets, spread_multiplier)
+        rows.append({"spread_multiplier": spread_multiplier, **summarize(bets)})
+    return pd.DataFrame(rows)
 
 
 def model_sensitivity(
@@ -165,32 +195,25 @@ def model_sensitivity(
     for fold in folds:
         validation, test = fold_predictions(fold, spec)
         predicted_folds.append((fold.test_month, validation, test))
-        test_sets.append(test)
+        test_sets.append(test.assign(test_month=str(fold.test_month)))
     test_markets = pd.concat(test_sets, ignore_index=True)
-
-    threshold_rows = []
-    scenarios = {"Avant coûts": 0.0, "Après coûts": 1.0}
-    for scenario, spread_multiplier in scenarios.items():
-        for threshold in config.THRESHOLD_GRID:
-            bets = model_bets(test_markets, threshold, spread_multiplier, config.FEE_PER_SHARE)
-            threshold_rows.append(
-                {
-                    "model": spec.name,
-                    "scenario": scenario,
-                    "threshold": threshold,
-                    **summarize(bets),
-                }
-            )
-
     tuned_bets, chosen = tuned_test_bets(predicted_folds, config.FEE_PER_SHARE)
     chosen.insert(0, "model", spec.name)
-    spread_rows = []
-    for spread_multiplier in config.SPREAD_MULTIPLIERS:
-        bets = pay_spread_multiple(tuned_bets, test_markets, spread_multiplier)
-        spread_rows.append(
-            {"model": spec.name, "spread_multiplier": spread_multiplier, **summarize(bets)}
+
+    threshold_tables = []
+    spread_tables = []
+    for period, markets in reporting_periods(test_markets).items():
+        labels = {"model": spec.name, "period": period}
+        period_bets = tuned_bets[tuned_bets["market_id"].isin(markets["market_id"])]
+        threshold_tables.append(threshold_sweep(markets).assign(**labels))
+        spread_tables.append(
+            spread_sweep(period_bets.reset_index(drop=True), markets).assign(**labels)
         )
-    return pd.DataFrame(threshold_rows), chosen, pd.DataFrame(spread_rows)
+    return (
+        pd.concat(threshold_tables, ignore_index=True),
+        chosen,
+        pd.concat(spread_tables, ignore_index=True),
+    )
 
 
 def main() -> None:

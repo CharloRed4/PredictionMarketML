@@ -8,7 +8,7 @@ import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss
 
 from polymarket_ml import config
-from polymarket_ml.walk_forward import Fold, monthly_folds, tradable_markets
+from polymarket_ml.walk_forward import Fold, monthly_folds, reporting_periods, tradable_markets
 
 
 def probability_scores(outcomes: pd.Series, probabilities: pd.Series) -> dict[str, float]:
@@ -25,18 +25,18 @@ def probability_scores(outcomes: pd.Series, probabilities: pd.Series) -> dict[st
 
 
 def market_baseline(folds: list[Fold]) -> pd.DataFrame:
-    """Scores of the raw price on each test month, then on all test months pooled."""
+    """Scores of the raw price on each test month, then pooled over each reporting period."""
     rows = []
     test_sets = []
 
     for fold in folds:
         scores = probability_scores(fold.test["y"], fold.test["price_last"])
         rows.append({"test_month": str(fold.test_month), "n_markets": len(fold.test), **scores})
-        test_sets.append(fold.test)
+        test_sets.append(fold.test.assign(test_month=str(fold.test_month)))
 
-    pooled = pd.concat(test_sets)
-    scores = probability_scores(pooled["y"], pooled["price_last"])
-    rows.append({"test_month": "all", "n_markets": len(pooled), **scores})
+    for period, pooled in reporting_periods(pd.concat(test_sets)).items():
+        scores = probability_scores(pooled["y"], pooled["price_last"])
+        rows.append({"test_month": period, "n_markets": len(pooled), **scores})
 
     return pd.DataFrame(rows)
 

@@ -19,8 +19,19 @@ class Fold:
 
 
 def tradable_markets(snapshots: pd.DataFrame) -> pd.DataFrame:
-    """Drop markets without a spread estimate: illiquid."""
-    return snapshots[snapshots["spread_est"].notna()]
+    """Drop illiquid markets, judged only on what is known at the snapshot."""
+    has_spread = snapshots["spread_est"].notna()
+    has_volume = snapshots["volume_recent"] >= config.MIN_RECENT_VOLUME_USD
+    return snapshots[has_spread & has_volume]
+
+
+def reporting_periods(test_markets: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Test markets to pool for the results: all of them, then without the atypical month."""
+    typical = test_markets["test_month"] != config.ATYPICAL_TEST_MONTH
+    return {
+        "Tous les mois": test_markets,
+        f"Sans {config.ATYPICAL_TEST_MONTH}": test_markets[typical],
+    }
 
 
 def resolved_before(markets: pd.DataFrame, cutoff: pd.Timestamp) -> pd.DataFrame:

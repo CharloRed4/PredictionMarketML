@@ -1,6 +1,6 @@
 import pandas as pd
 
-from polymarket_ml.walk_forward import monthly_folds, tradable_markets
+from polymarket_ml.walk_forward import monthly_folds, reporting_periods, tradable_markets
 
 
 def market(market_id: str, event_id: str, snapshot: str, close: str) -> dict:
@@ -10,6 +10,7 @@ def market(market_id: str, event_id: str, snapshot: str, close: str) -> dict:
         "snapshot_ts": pd.Timestamp(snapshot, tz="UTC"),
         "close_ts": pd.Timestamp(close, tz="UTC"),
         "spread_est": 0.02,
+        "volume_recent": 5_000.0,
     }
 
 
@@ -67,3 +68,24 @@ def test_given_market_without_spread_when_filtering_then_it_is_dropped():
     snapshots.loc[1, "spread_est"] = None
 
     assert tradable_markets(snapshots)["market_id"].tolist() == ["liquid"]
+
+
+def test_given_recent_volume_below_minimum_when_filtering_then_market_is_dropped():
+    snapshots = pd.DataFrame(
+        [
+            market("at_minimum", "e0", "2026-01-05", "2026-01-10"),
+            market("below", "e1", "2026-01-05", "2026-01-10"),
+        ]
+    )
+    snapshots["volume_recent"] = [1_000.0, 999.99]
+
+    assert tradable_markets(snapshots)["market_id"].tolist() == ["at_minimum"]
+
+
+def test_given_atypical_month_when_reporting_then_results_come_with_and_without_it():
+    test_markets = pd.DataFrame({"market_id": ["a", "b"], "test_month": ["2026-08", "2026-09"]})
+
+    all_months, without_month = reporting_periods(test_markets).values()
+
+    assert all_months["market_id"].tolist() == ["a", "b"]
+    assert without_month["market_id"].tolist() == ["a"]

@@ -61,6 +61,12 @@ MIN_CATEGORY_MARKETS = 100
 
 # Decided in #49: 15 % of spread estimates are negative, but a taker crosses at least one tick.
 MIN_SPREAD = 0.01
+# Decided in #59: volume over the FEATURE_WINDOW_DAYS before the snapshot, known when betting. It
+# implies MIN_TOTAL_VOLUME_USD, whose lifetime volume includes trades made after the snapshot.
+MIN_RECENT_VOLUME_USD = 1_000.0
+# Decided in #58: one test month is full of tennis "Completed Match" markets whose snapshot falls at
+# the start of the match. They are kept, but pooled results are also given without that month.
+ATYPICAL_TEST_MONTH = "2026-09"
 # Polymarket charges no fee on most markets: the cost is the half-spread (sensitivity in #36).
 FEE_PER_SHARE = 0.0
 # Minimum expected gain per share to bet; provisional, to be tuned on validation months (#36).

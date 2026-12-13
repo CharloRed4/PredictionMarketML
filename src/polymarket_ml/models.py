@@ -22,6 +22,7 @@ from polymarket_ml.walk_forward import (
     Fold,
     fold_test_start,
     monthly_folds,
+    reporting_periods,
     resolved_before,
     tradable_markets,
 )
@@ -194,9 +195,9 @@ def walk_forward_predictions(folds: list[Fold], spec: ModelSpec) -> pd.DataFrame
 
 
 def compare_with_market(predictions: pd.DataFrame) -> pd.DataFrame:
-    """Brier and log-loss of the market and of the model, per test month and pooled."""
+    """Brier and log-loss of the market and of the model, per test month and per period."""
     groups = list(predictions.groupby("test_month"))
-    groups.append(("all", predictions))
+    groups.extend(reporting_periods(predictions).items())
     rows = []
     for test_month, group in groups:
         market = probability_scores(group["y"], group["price_last"])
