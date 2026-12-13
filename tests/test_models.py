@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from polymarket_ml.models import (
     ALL_FEATURES,
@@ -8,6 +9,7 @@ from polymarket_ml.models import (
     MLP,
     PRICE_ONLY,
     all_features_model,
+    comparison_table,
     fit_fold_model,
     walk_forward_predictions,
 )
@@ -188,3 +190,21 @@ def test_given_same_fold_when_fitting_mlp_twice_then_predictions_are_identical()
     second = walk_forward_predictions([fold], MLP)
 
     assert first["probability"].tolist() == second["probability"].tolist()
+
+
+def test_given_one_model_when_comparing_then_market_comes_first_in_each_period():
+    predictions = pd.DataFrame(
+        {
+            "market_id": ["a", "b"],
+            "test_month": ["2026-08", "2026-09"],
+            "price_last": [0.8, 0.4],
+            "probability": [0.9, 0.5],
+            "y": [1, 0],
+        }
+    )
+
+    table = comparison_table({"Modèle": predictions})
+
+    assert table["period"].tolist() == ["Tous les mois"] * 2 + ["Sans 2026-09"] * 2
+    assert table["model"].tolist() == ["Prix brut du marché", "Modèle"] * 2
+    assert table["brier"].tolist() == pytest.approx([0.10, 0.13, 0.04, 0.01])

@@ -17,7 +17,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
 
 from polymarket_ml import config
-from polymarket_ml.metrics import probability_scores
+from polymarket_ml.metrics import probability_scores, table_text
 from polymarket_ml.walk_forward import (
     Fold,
     fold_test_start,
@@ -215,16 +215,35 @@ def compare_with_market(predictions: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def comparison_table(predictions_by_model: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Pooled Brier and log-loss of the raw market, then of each model, per reporting period."""
+    market = next(iter(predictions_by_model.values()))
+    probabilities = {"Prix brut du marché": market.assign(probability=market["price_last"])}
+    probabilities.update(predictions_by_model)
+    rows = []
+    for name, predictions in probabilities.items():
+        if set(predictions["market_id"]) != set(market["market_id"]):
+            raise ValueError("models were tested on different markets")
+        for period, group in reporting_periods(predictions).items():
+            scores = probability_scores(group["y"], group["probability"])
+            rows.append({"period": period, "model": name, "n_markets": len(group), **scores})
+    return pd.DataFrame(rows).sort_values("period", kind="stable", ascending=False)
+
+
 def main() -> None:
     snapshots = tradable_markets(pd.read_parquet(config.dataset_path(full=True)))
     folds = monthly_folds(snapshots, config.MIN_TRAIN_MARKETS)
+    predictions_by_model = {}
     for spec in MODELS:
         predictions = walk_forward_predictions(folds, spec)
+        predictions_by_model[spec.name] = predictions
         comparison = compare_with_market(predictions)
         chosen = predictions.groupby("test_month")["params"].first()
         comparison["params"] = comparison["test_month"].map(chosen)
         print(spec.name)
-        print(comparison.round(4).to_string(index=False))
+        print(table_text(comparison))
+    print("Comparaison des modèles")
+    print(table_text(comparison_table(predictions_by_model)))
 
 
 if __name__ == "__main__":

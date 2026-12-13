@@ -112,8 +112,8 @@ uv run python -m polymarket_ml.metrics
 
 Modèles comparés au marché mois par mois (Brier, log-loss) : régression logistique sur le prix seul
 (recalibration du marché), régression logistique sur toutes les variables (#24), k plus proches voisins
-(#25) et perceptron multicouche (#26). C et k sont choisis chaque mois sur la validation et affichés dans la colonne `params`
-(environ 4 min 30). Les modèles sont listés dans `MODELS`
+(#25) et perceptron multicouche (#26). C et k sont choisis chaque mois sur la validation et affichés dans la colonne `params`.
+Le dernier tableau compare tous les modèles au prix brut du marché (#28) (moins d'une minute). Les modèles sont listés dans `MODELS`
 (`models.py`) ; backtest et sensibilité tournent pour chacun :
 
 ```bash
@@ -122,10 +122,15 @@ uv run python -m polymarket_ml.models
 
 Backtest de chaque modèle sur les mois de test (acheter OUI, acheter NON ou ne rien faire,
 Kelly fractionnel, capital immobilisé jusqu'à la fermeture), comparé à deux références naïves (toujours le
-favori, toujours le longshot, 1 % du capital par pari). Affiche, avant et après coûts (demi-écart + frais),
-capital final, rendement total et annualisé, Sharpe, perte maximale, rendement par dollar misé, nombre de
-paris et part de paris gagnants ; écrit les courbes de capital dans `figures/backtest_capital.pdf`
-(environ 16 min 30). Frais, seuil, fractions de mise et capital initial sont dans `config.py` :
+favori, toujours le longshot). Deux tableaux (#60) :
+
+- résultat principal, à mise fixe (`FIXED_STAKE_USD` par pari, gains non réinvestis), avant et après coûts
+  (demi-écart + frais) : rendement par dollar misé, nombre de paris, part de paris gagnants, gain total ;
+- capital composé (Kelly, 1 % du capital par pari pour les références), après coûts seulement : capital final,
+  rendement total et annualisé, Sharpe, perte maximale. Sharpe et rendement annualisé affichent « — » pour une
+  stratégie ruinée (capital passé sous `RUINED_CAPITAL_SHARE` du capital initial).
+
+Écrit `figures/backtest_capital.pdf` (environ une minute). Frais, seuil, mises et capital initial sont dans `config.py` :
 
 ```bash
 uv run python -m polymarket_ml.backtest
@@ -134,7 +139,8 @@ uv run python -m polymarket_ml.backtest
 Sensibilité au seuil et à l'écart (#36), pour chaque modèle. Pour chaque mois de test, le seuil de pari est choisi sur le mois de
 validation précédent (marchés déjà fermés au début du mois de test seulement ; « ne pas parier » est un
 choix possible). Affiche les seuils choisis par mois, les résultats pour chaque seuil fixe (avant et après
-coûts) et pour chaque hypothèse d'écart (mêmes paris, décidés avec l'écart estimé ; seul le prix payé change) ; écrit `figures/sensitivity.pdf` (environ 50 min) :
+coûts) et pour chaque hypothèse d'écart (mêmes paris, décidés avec l'écart estimé ; seul le prix payé change), à mise fixe,
+puis le capital composé après coûts ; écrit `figures/sensitivity.pdf` (environ une minute) :
 
 ```bash
 uv run python -m polymarket_ml.sensitivity

@@ -64,17 +64,41 @@ def return_per_dollar(ledger: pd.DataFrame) -> float:
     return (ledger["payout_usd"] - ledger["stake_usd"]).sum() / ledger["stake_usd"].sum()
 
 
+def is_ruined(capital: pd.DataFrame, initial_capital: float) -> bool:
+    return capital["capital_usd"].min() < config.RUINED_CAPITAL_SHARE * initial_capital
+
+
+def fixed_stake_metrics(ledger: pd.DataFrame) -> dict[str, float]:
+    """Summary of same-size bets: the return per dollar is then the mean return of a bet."""
+    if ledger.empty:
+        return {"return_per_dollar": np.nan, "n_bets": 0, "win_rate": np.nan, "profit_usd": 0.0}
+    return {
+        "return_per_dollar": return_per_dollar(ledger),
+        "n_bets": len(ledger),
+        "win_rate": (ledger["payout_usd"] > 0).mean(),
+        "profit_usd": (ledger["payout_usd"] - ledger["stake_usd"]).sum(),
+    }
+
+
+def table_text(table: pd.DataFrame) -> str:
+    return table.round(4).to_string(index=False, na_rep="—")
+
+
 def financial_metrics(
     ledger: pd.DataFrame, capital: pd.DataFrame, initial_capital: float
 ) -> dict[str, float]:
-    """Backtest summary; a bet counts only if it got a stake (cash can run out)."""
+    """Compounded backtest summary; a bet counts only if it got a stake (cash can run out).
+
+    The Sharpe and annualized return of a ruined strategy are NaN.
+    """
+    ruined = is_ruined(capital, initial_capital)
     funded = ledger[ledger["stake_usd"] > 0]
     final_capital = capital["capital_usd"].iloc[-1]
     return {
         "final_capital_usd": final_capital,
         "total_return": final_capital / initial_capital - 1,
-        "annualized_return": annualized_return(capital, initial_capital),
-        "sharpe": sharpe_ratio(capital),
+        "annualized_return": np.nan if ruined else annualized_return(capital, initial_capital),
+        "sharpe": np.nan if ruined else sharpe_ratio(capital),
         "max_drawdown": max_drawdown(capital),
         "return_per_dollar": return_per_dollar(funded),
         "n_bets": len(funded),

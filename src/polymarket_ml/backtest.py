@@ -1,7 +1,8 @@
 """Betting simulation on the walk-forward test months: buy YES, buy NO or abstain, fractional Kelly.
 
 Each model of models.MODELS is compared with naive references (always the favorite, always the
-longshot), before and after costs; the capital curves go to figures/backtest_capital.pdf.
+longshot). Main results: same stake on every bet, before and after costs. The compounded capital is
+given after costs only. The curves go to figures/backtest_capital.pdf.
 
 Usage: uv run python -m polymarket_ml.backtest
 """
@@ -10,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from polymarket_ml import config
-from polymarket_ml.metrics import financial_metrics
+from polymarket_ml.metrics import financial_metrics, fixed_stake_metrics, table_text
 from polymarket_ml.models import MODELS, ModelSpec, walk_forward_predictions
 from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
 from polymarket_ml.walk_forward import monthly_folds, reporting_periods, tradable_markets
@@ -170,33 +171,49 @@ def simulate_capital(
     return ledger, pd.DataFrame(capital_rows)
 
 
-def plot_capital_curves(
-    curves: dict[str, dict[str, pd.DataFrame]], initial_capital: float
+def fixed_stake_ledger(bets: pd.DataFrame, stake_usd: float) -> pd.DataFrame:
+    """Same stake on every bet, ignoring the capital available: no compounding, no ruin."""
+    ledger = bets.copy()
+    ledger["stake_usd"] = stake_usd
+    ledger["payout_usd"] = (stake_usd / bets["cost"]).where(side_won(bets), 0.0)
+    return ledger
+
+
+def cumulative_profit(ledger: pd.DataFrame) -> pd.Series:
+    """Running gain in dollars, indexed by the time each bet is resolved."""
+    profit = ledger["payout_usd"] - ledger["stake_usd"]
+    return profit.groupby(ledger["close_ts"]).sum().cumsum()
+
+
+def plot_curves(
+    axis: plt.Axes, curves: dict[str, pd.Series], start_value: float, title: str
+) -> None:
+    if len(curves) > len(SERIES_COLORS):
+        raise ValueError("more strategies than SERIES_COLORS: add colors in plotting.py")
+    axis.axhline(start_value, linestyle="--", color=REFERENCE_COLOR, label="Départ")
+    for color, (strategy, curve) in zip(SERIES_COLORS, curves.items(), strict=False):
+        axis.step(curve.index, curve, where="post", color=color, label=strategy)
+    axis.set_title(title)
+    axis.tick_params(axis="x", labelrotation=30)
+
+
+def plot_backtest(
+    profits: dict[str, dict[str, dict[str, pd.Series]]], capitals: dict[str, dict[str, pd.Series]]
 ) -> plt.Figure:
-    """One panel per reporting period (rows) and cost scenario (columns), one curve per strategy."""
-    n_rows = len(curves) // 2
+    """One row per period: fixed-stake gains before and after costs, then Kelly after costs."""
     figure, axes = plt.subplots(
-        n_rows, 2, figsize=(12, 4.5 * n_rows), sharey=True, layout="constrained"
+        len(profits), 3, figsize=(17, 4.5 * len(profits)), squeeze=False, layout="constrained"
     )
-    for axis, (scenario, strategies) in zip(axes.flat, curves.items(), strict=True):
-        axis.axhline(
-            initial_capital, linestyle="--", color=REFERENCE_COLOR, label="Capital initial"
+    for row, (period, scenarios) in zip(axes, profits.items(), strict=True):
+        for axis, (scenario, curves) in zip(row[:2], scenarios.items(), strict=True):
+            plot_curves(axis, curves, 0.0, f"{scenario}, {period.lower()}")
+            # Two unescaped $ in one label would be read as math delimiters.
+            axis.set_ylabel(rf"Gain cumulé (\$, {config.FIXED_STAKE_USD:.0f} \$ par pari)")
+        plot_curves(
+            row[2], capitals[period], config.INITIAL_CAPITAL_USD, f"Après coûts, {period.lower()}"
         )
-        if len(strategies) > len(SERIES_COLORS):
-            raise ValueError("more strategies than SERIES_COLORS: add colors in plotting.py")
-        for color, (strategy, capital) in zip(SERIES_COLORS, strategies.items(), strict=False):
-            axis.step(
-                capital["timestamp"],
-                capital["capital_usd"],
-                where="post",
-                color=color,
-                label=strategy,
-            )
-        axis.set_title(scenario)
-        axis.set_yscale("log")
-        axis.tick_params(axis="x", labelrotation=30)
-    for axis in axes[:, 0]:
-        axis.set_ylabel("Capital ($, échelle log)")
+        row[2].set_yscale("log")
+        row[2].set_ylabel("Capital composé ($, échelle log)")
     figure.legend(*axes[0, 0].get_legend_handles_labels(), loc="outside lower center", ncols=4)
     return figure
 
@@ -262,29 +279,37 @@ def strategy_bets(
 def main() -> None:
     snapshots = tradable_markets(pd.read_parquet(config.dataset_path(full=True)))
     markets_by_model = load_test_markets_by_model(snapshots)
-    scenarios = {
-        "Avant coûts": (0.0, 0.0),
-        "Après coûts (demi-écart + frais)": (1.0, config.FEE_PER_SHARE),
-    }
-    rows = []
-    curves = {}
-    for period, period_markets in markets_by_period(markets_by_model).items():
-        for scenario, (spread_multiplier, fee_per_share) in scenarios.items():
-            panel = f"{scenario}, {period.lower()}"
-            curves[panel] = {}
-            bets_by_strategy = strategy_bets(period_markets, spread_multiplier, fee_per_share)
-            for strategy, bets in bets_by_strategy.items():
-                ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
-                curves[panel][strategy] = capital
-                metrics = financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
-                rows.append(
-                    {"period": period, "scenario": scenario, "strategy": strategy, **metrics}
-                )
-
-    save_figure(plot_capital_curves(curves, config.INITIAL_CAPITAL_USD), "backtest_capital")
+    scenarios = {"Avant coûts": (0.0, 0.0), "Après coûts": (1.0, config.FEE_PER_SHARE)}
+    fixed_rows = []
+    kelly_rows = []
+    profits = {}
+    capitals = {}
     for period, period_markets in markets_by_period(markets_by_model).items():
         print(f"{period}: {len(next(iter(period_markets.values())))} test markets")
-    print(pd.DataFrame(rows).round(4).to_string(index=False))
+        profits[period] = {}
+        for scenario, (spread_multiplier, fee_per_share) in scenarios.items():
+            profits[period][scenario] = {}
+            bets_by_strategy = strategy_bets(period_markets, spread_multiplier, fee_per_share)
+            for strategy, bets in bets_by_strategy.items():
+                ledger = fixed_stake_ledger(bets, config.FIXED_STAKE_USD)
+                profits[period][scenario][strategy] = cumulative_profit(ledger)
+                labels = {"period": period, "scenario": scenario, "strategy": strategy}
+                fixed_rows.append({**labels, **fixed_stake_metrics(ledger)})
+
+        # Compounded capital only after costs: without costs it reaches meaningless amounts (#60).
+        capitals[period] = {}
+        after_costs = strategy_bets(period_markets, *scenarios["Après coûts"])
+        for strategy, bets in after_costs.items():
+            ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
+            capitals[period][strategy] = capital.set_index("timestamp")["capital_usd"]
+            metrics = financial_metrics(ledger, capital, config.INITIAL_CAPITAL_USD)
+            kelly_rows.append({"period": period, "strategy": strategy, **metrics})
+
+    save_figure(plot_backtest(profits, capitals), "backtest_capital")
+    print(f"Mise fixe de {config.FIXED_STAKE_USD:.0f} $ par pari")
+    print(table_text(pd.DataFrame(fixed_rows)))
+    print("Capital composé après coûts (— : stratégie ruinée)")
+    print(table_text(pd.DataFrame(kelly_rows)))
 
 
 if __name__ == "__main__":

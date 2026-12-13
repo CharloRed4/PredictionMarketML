@@ -5,7 +5,9 @@ validation month M-1; the threshold giving the best capital on those validation 
 to month M.
 The threshold and spread sweeps on the test months are descriptive only: nothing is chosen there.
 In the spread sweep the strategy always decides with the estimated spread; only the price paid
-changes, so every hypothesis prices the same bets. The figure goes to figures/sensitivity.pdf.
+changes, so every hypothesis prices the same bets. Both sweeps stake the same amount on every bet;
+the compounded capital is given only for the chosen thresholds, after costs.
+The figure goes to figures/sensitivity.pdf.
 
 Usage: uv run python -m polymarket_ml.sensitivity
 """
@@ -14,8 +16,8 @@ import numpy as np
 import pandas as pd
 
 from polymarket_ml import config
-from polymarket_ml.backtest import half_spreads, plan_bets, simulate_capital
-from polymarket_ml.metrics import financial_metrics
+from polymarket_ml.backtest import fixed_stake_ledger, half_spreads, plan_bets, simulate_capital
+from polymarket_ml.metrics import financial_metrics, fixed_stake_metrics, table_text
 from polymarket_ml.models import MODELS, ModelSpec, fit_fold_model
 from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
 from polymarket_ml.walk_forward import (
@@ -113,7 +115,11 @@ def pay_spread_multiple(
     return repriced
 
 
-def summarize(bets: pd.DataFrame) -> dict[str, float]:
+def fixed_stake_summary(bets: pd.DataFrame) -> dict[str, float]:
+    return fixed_stake_metrics(fixed_stake_ledger(bets, config.FIXED_STAKE_USD))
+
+
+def compounded_summary(bets: pd.DataFrame) -> dict[str, float]:
     if bets.empty:
         return {"n_bets": 0, "final_capital_usd": config.INITIAL_CAPITAL_USD}
     ledger, capital = simulate_capital(bets, config.INITIAL_CAPITAL_USD)
@@ -174,7 +180,7 @@ def threshold_sweep(test_markets: pd.DataFrame) -> pd.DataFrame:
     for scenario, spread_multiplier in scenarios.items():
         for threshold in config.THRESHOLD_GRID:
             bets = model_bets(test_markets, threshold, spread_multiplier, config.FEE_PER_SHARE)
-            rows.append({"scenario": scenario, "threshold": threshold, **summarize(bets)})
+            rows.append({"scenario": scenario, "threshold": threshold, **fixed_stake_summary(bets)})
     return pd.DataFrame(rows)
 
 
@@ -182,14 +188,14 @@ def spread_sweep(tuned_bets: pd.DataFrame, test_markets: pd.DataFrame) -> pd.Dat
     rows = []
     for spread_multiplier in config.SPREAD_MULTIPLIERS:
         bets = pay_spread_multiple(tuned_bets, test_markets, spread_multiplier)
-        rows.append({"spread_multiplier": spread_multiplier, **summarize(bets)})
+        rows.append({"spread_multiplier": spread_multiplier, **fixed_stake_summary(bets)})
     return pd.DataFrame(rows)
 
 
 def model_sensitivity(
     spec: ModelSpec, folds: list[Fold]
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Fixed-threshold sweep, thresholds chosen on validation, and spread sweep for one model."""
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Threshold sweep, thresholds chosen on validation, spread sweep and compounded capital."""
     predicted_folds = []
     test_sets = []
     for fold in folds:
@@ -202,17 +208,19 @@ def model_sensitivity(
 
     threshold_tables = []
     spread_tables = []
+    capital_rows = []
     for period, markets in reporting_periods(test_markets).items():
         labels = {"model": spec.name, "period": period}
-        period_bets = tuned_bets[tuned_bets["market_id"].isin(markets["market_id"])]
+        in_period = tuned_bets["market_id"].isin(markets["market_id"])
+        period_bets = tuned_bets[in_period].reset_index(drop=True)
         threshold_tables.append(threshold_sweep(markets).assign(**labels))
-        spread_tables.append(
-            spread_sweep(period_bets.reset_index(drop=True), markets).assign(**labels)
-        )
+        spread_tables.append(spread_sweep(period_bets, markets).assign(**labels))
+        capital_rows.append({**labels, **compounded_summary(period_bets)})
     return (
         pd.concat(threshold_tables, ignore_index=True),
         chosen,
         pd.concat(spread_tables, ignore_index=True),
+        pd.DataFrame(capital_rows),
     )
 
 
@@ -222,11 +230,13 @@ def main() -> None:
     threshold_tables = []
     chosen_tables = []
     spread_tables = []
+    capital_tables = []
     for spec in MODELS:
-        by_threshold, chosen, by_spread = model_sensitivity(spec, folds)
+        by_threshold, chosen, by_spread, capital = model_sensitivity(spec, folds)
         threshold_tables.append(by_threshold)
         chosen_tables.append(chosen)
         spread_tables.append(by_spread)
+        capital_tables.append(capital)
     by_threshold = pd.concat(threshold_tables, ignore_index=True)
     chosen = pd.concat(chosen_tables, ignore_index=True)
     by_spread = pd.concat(spread_tables, ignore_index=True)
@@ -234,8 +244,12 @@ def main() -> None:
     save_figure(plot_sensitivity(by_threshold, by_spread), "sensitivity")
     print("Thresholds chosen on validation (inf = no bet that month):")
     print(chosen.pivot(index="test_month", columns="model", values="threshold").to_string())
-    print(by_threshold.round(4).to_string(index=False))
-    print(by_spread.round(4).to_string(index=False))
+    print(f"Seuil fixe, mise de {config.FIXED_STAKE_USD:.0f} $ par pari")
+    print(table_text(by_threshold))
+    print(f"Seuil choisi sur la validation, mise de {config.FIXED_STAKE_USD:.0f} $ par pari")
+    print(table_text(by_spread))
+    print("Seuil choisi sur la validation, capital composé après coûts (— : stratégie ruinée)")
+    print(table_text(pd.concat(capital_tables, ignore_index=True)))
 
 
 if __name__ == "__main__":

@@ -4,6 +4,8 @@ import pytest
 from polymarket_ml.backtest import (
     buy_prices,
     choose_bets,
+    cumulative_profit,
+    fixed_stake_ledger,
     half_spreads,
     kelly_fraction,
     plan_bets,
@@ -211,3 +213,18 @@ def test_given_cost_above_one_dollar_when_betting_on_favorite_then_market_is_ski
     bets = reference_bets(markets, pd.Series([0.05, 0.02]), 0.0, True, stake_fraction=0.01)
 
     assert bets["market_id"].tolist() == ["m1"]
+
+
+def test_given_fixed_stake_when_betting_then_profit_matches_hand_computation():
+    bets = pd.DataFrame(
+        [
+            bet("a", "2026-01-01", "2026-01-20", side="yes", y=1, cost=0.5, fraction=0.1),
+            bet("b", "2026-01-05", "2026-01-10", side="yes", y=0, cost=0.4, fraction=0.5),
+        ]
+    )
+
+    ledger = fixed_stake_ledger(bets, stake_usd=10.0)
+
+    # a pays 10 / 0.5 = 20. b is resolved first and loses its 10.
+    assert ledger["payout_usd"].tolist() == pytest.approx([20.0, 0.0])
+    assert cumulative_profit(ledger).tolist() == pytest.approx([-10.0, 0.0])

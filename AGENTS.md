@@ -156,6 +156,14 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   final sur le mois de validation, en ne gardant que les marchés de validation fermés avant le début du mois
   de test ; à égalité, le seuil le plus strict. Hypothèses d'écart : la stratégie décide toujours avec
   l'écart estimé (mêmes paris) ; seul le demi-écart payé est multiplié par `SPREAD_MULTIPLIERS`.
+- Métriques financières (2026-12-12, issue #60) : résultat principal = rendement par dollar misé avec le nombre
+  de paris, à mise fixe (`FIXED_STAKE_USD` = 10 $ par pari, sans limite de capital ni réinvestissement). Capital
+  composé (Kelly) rapporté après coûts seulement. Stratégie ruinée = capital passé sous `RUINED_CAPITAL_SHARE`
+  (1 %) du capital initial à un moment quelconque : Sharpe et rendement annualisé affichés « — ». Le seuil choisi
+  sur la validation (#36) reste choisi selon le capital composé. Dans les balayages de seuils fixes, les quelques
+  valeurs positives après coûts sont lues sur le test : elles ne désignent pas une stratégie rentable.
+- Tableau comparatif (#28) : dernier tableau affiché par `polymarket_ml.models` (marché brut puis chaque modèle,
+  Brier et log-loss, avec et sans septembre 2026).
 - Logistique toutes variables (#24, 2026-12-11) : variables `logit_price`, `spread_est`, `volume_recent`,
   `n_trades_recent`, `market_age_days` (ces trois en `log1p`), `volatility_recent`, `category`, `market_type`.
   C choisi pour chaque mois de test dans `LOGISTIC_C_GRID` par log-loss sur les marchés de validation fermés

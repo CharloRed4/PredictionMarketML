@@ -9,6 +9,7 @@ from polymarket_ml.metrics import (
     max_drawdown,
     probability_scores,
     sharpe_ratio,
+    table_text,
 )
 
 
@@ -60,3 +61,16 @@ def test_given_one_win_and_one_loss_when_summarizing_then_unfunded_bets_are_igno
     assert metrics["n_bets"] == 2
     assert metrics["win_rate"] == pytest.approx(0.5)
     assert metrics["total_return"] == pytest.approx(-0.4)
+
+
+def test_given_ruined_strategy_when_summarizing_then_sharpe_and_annualized_return_are_dashes():
+    ledger = pd.DataFrame({"stake_usd": [50.0, 50.0], "payout_usd": [200.0, 0.0]})
+    # Falls to 0.5 % of the initial capital, then recovers: still ruined along the way.
+    capital = capital_series([100.0, 0.5, 250.0], ["2026-01-01", "2026-01-02", "2026-01-03"])
+
+    metrics = financial_metrics(ledger, capital, initial_capital=100.0)
+
+    assert math.isnan(metrics["sharpe"])
+    assert math.isnan(metrics["annualized_return"])
+    assert metrics["return_per_dollar"] == pytest.approx(1.0)
+    assert table_text(pd.DataFrame([metrics])).count("—") == 2
