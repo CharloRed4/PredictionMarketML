@@ -26,6 +26,8 @@ Existe réellement :
 ├── data/.gitkeep             # data/* ignoré par git (contenu : voir section Données)
 ├── figures/.gitkeep
 ├── docs/proposition-projet.md   # proposition de projet
+├── docs/conclusion.md        # conclusions et chiffres à citer sur l'affiche
+├── notebooks/eda.ipynb       # exploration des marchés filtrés → figures/eda.pdf (sans sorties enregistrées)
 ├── AGENTS.md                 # ce fichier ; CLAUDE.md contient seulement @AGENTS.md
 ├── src/polymarket_ml/__init__.py   # seulement main() qui affiche « Hello »
 ├── src/polymarket_ml/config.py     # chemins et paramètres du pipeline (module partagé)
@@ -38,6 +40,8 @@ Existe réellement :
 ├── src/polymarket_ml/models.py     # MODELS : logistique prix seul, toutes variables, k-PPV, PMC (réglés sur la validation)
 ├── src/polymarket_ml/backtest.py   # décision avec rejet, Kelly, simulateur de capital, références, courbes (chaque modèle)
 ├── src/polymarket_ml/sensitivity.py  # seuil choisi par mois sur la validation ; sensibilité au seuil et à l'écart
+├── src/polymarket_ml/fees.py       # type de frais par marché (API Gamma, en cache) → taux de frais
+├── src/polymarket_ml/analysis.py   # importance par permutation ; écart au marché et rendement par catégorie
 ├── tests/test_ingestion.py         # calcul de y depuis outcome_prices
 ├── tests/test_snapshots.py         # anti-fuite des instantanés
 ├── tests/test_calibration.py       # table de calibration, bootstrap par événement, découpages par groupe
@@ -45,11 +49,12 @@ Existe réellement :
 ├── tests/test_metrics.py           # Brier, log-loss et métriques financières calculés à la main
 ├── tests/test_models.py            # anti-fuite (test, validation non fermée) ; catégorie inconnue au test
 ├── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
+├── tests/test_fees.py              # frais nuls avant le 2026-03-30 ; marché absent du cache
+├── tests/test_analysis.py          # importance et écart de Brier calculés à la main
 └── tests/test_sensitivity.py       # choix du seuil sur la validation ; marchés pas encore fermés exclus
 ```
 
-Prévu, pas encore créé : `notebooks/`, `poster/`, autres modules dans `src/polymarket_ml/` (autres modèles,
-analyses par catégorie), autres tests. Ne pas supposer qu'un de ces éléments existe : vérifier avant de l'utiliser.
+Prévu, pas encore créé : `poster/`. Vérifier qu'un élément existe avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
@@ -75,8 +80,10 @@ uv run python -m polymarket_ml.calibration --full # figures/calibration_{global,
 uv run python -m polymarket_ml.walk_forward       # taille des plis walk-forward (jeu complet)
 uv run python -m polymarket_ml.metrics            # Brier et log-loss du marché brut par mois de test
 uv run python -m polymarket_ml.models             # chaque modèle de MODELS vs marché, par mois de test
+uv run python -m polymarket_ml.fees               # types de frais (API Gamma, une fois) ; requis par les trois suivantes
 uv run python -m polymarket_ml.backtest           # backtest + références, avant/après coûts ; figures/backtest_capital.pdf
 uv run python -m polymarket_ml.sensitivity        # seuil choisi sur la validation, sensibilité ; figures/sensitivity.pdf
+uv run python -m polymarket_ml.analysis           # figures/feature_importance.pdf et category_gap.pdf
 # --force : recalcule les sorties existantes
 ```
 
@@ -146,7 +153,7 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   résultats de test serait un choix a posteriori. Leur `end_date` est 7 j après le match, donc l'instantané tombe
   au début du match ; après le filtre de volume, ils sont 471 des 1 439 marchés de septembre (et 49 des 70
   d'octobre, gardé dans les deux cas).
-- Backtest (2026-12-10, `config.py`) : frais `FEE_PER_SHARE` = 0 $ par part (le coût est le demi-écart),
+- Backtest (2026-12-10, `config.py`) : coût = demi-écart + frais réels (voir #61 ci-dessous),
   `BET_THRESHOLD` = 0,02 (provisoire, à régler sur la validation), quart de Kelly, capital initial 1 000 $.
   Mise = fraction × capital total (liquidités + mises engagées) ; une mise reste immobilisée jusqu'à `close_ts`.
   Les paris ouverts au même instant qui demandent plus que les liquidités sont tous réduits du même facteur.
@@ -162,6 +169,15 @@ documentée ici et dans le README (la reproductibilité depuis le README est év
   (1 %) du capital initial à un moment quelconque : Sharpe et rendement annualisé affichés « — ». Le seuil choisi
   sur la validation (#36) reste choisi selon le capital composé. Dans les balayages de seuils fixes, les quelques
   valeurs positives après coûts sont lues sur le test : elles ne désignent pas une stratégie rentable.
+- Frais (2026-12-12, issue #61) : `quant.parquet` n'a pas de frais ; `orderfilled.parquet` (127 Go) en a, non
+  téléchargé. Frais preneur par part = taux × p × (1 − p), p = prix payé. Type de frais de chaque marché : API Gamma
+  (`feeType`), en cache dans `data/raw/market_fee_types.parquet`. Taux (`TAKER_FEE_RATES`) : page officielle des frais
+  archivée le 2026-11-03 ; sport v2 (0,03, avant le 2026-07-10) selon l'API et le changelog. Ne pas prendre les taux
+  de l'API : elle renvoie ceux d'après le 2026-11-20. Frais nuls avant `FEES_START_DATE` (2026-03-30), sauf de rares
+  marchés de crypto et de sport que nous ignorons. 6 826 des 7 968 marchés depuis cette date ont des frais.
+- Analyse (#37) : importance = hausse du Brier quand une variable est mélangée dans son mois de test. Catégories :
+  instantanés avant `CATEGORIES_END_DATE`, rendement au seuil fixe `BET_THRESHOLD`. Les rendements par catégorie
+  reposent parfois sur moins de 20 paris et n'ont pas d'intervalle : ne pas les citer comme des gains.
 - Tableau comparatif (#28) : dernier tableau affiché par `polymarket_ml.models` (marché brut puis chaque modèle,
   Brier et log-loss, avec et sans septembre 2026).
 - Logistique toutes variables (#24, 2026-12-11) : variables `logit_price`, `spread_est`, `volume_recent`,

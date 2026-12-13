@@ -11,10 +11,11 @@ import numpy as np
 import pandas as pd
 
 from polymarket_ml import config
+from polymarket_ml.fees import tradable_markets_with_fees
 from polymarket_ml.metrics import financial_metrics, fixed_stake_metrics, table_text
 from polymarket_ml.models import MODELS, ModelSpec, walk_forward_predictions
 from polymarket_ml.plotting import REFERENCE_COLOR, SERIES_COLORS, plt, save_figure
-from polymarket_ml.walk_forward import monthly_folds, reporting_periods, tradable_markets
+from polymarket_ml.walk_forward import monthly_folds, reporting_periods
 
 BET_COLUMNS = ["market_id", "snapshot_ts", "close_ts", "price_last", "probability", "y"]
 
@@ -23,14 +24,21 @@ def half_spreads(spread_est: pd.Series, min_spread: float) -> pd.Series:
     return spread_est.clip(lower=min_spread) / 2
 
 
-def buy_prices(price: pd.Series, half_spread: pd.Series, fee_per_share: float) -> pd.DataFrame:
-    """Price paid per share of YES and of NO, both crossing the half-spread and paying the fee."""
+def with_taker_fee(price_paid: pd.Series, fee_rate: pd.Series | float) -> pd.Series:
+    """Cost per share, fee included: rate * p * (1 - p), so nothing is charged at 0 or 1 $."""
+    return price_paid + fee_rate * (price_paid * (1 - price_paid)).clip(lower=0)
+
+
+def buy_prices(
+    price: pd.Series, half_spread: pd.Series, fee_rate: pd.Series | float
+) -> pd.DataFrame:
+    """Cost per share of YES and of NO, both crossing the half-spread and paying the taker fee."""
     if not price.between(0, 1).all():
         raise ValueError("prices must be in [0, 1] and not NaN")
     return pd.DataFrame(
         {
-            "cost_yes": price + half_spread + fee_per_share,
-            "cost_no": (1 - price) + half_spread + fee_per_share,
+            "cost_yes": with_taker_fee(price + half_spread, fee_rate),
+            "cost_no": with_taker_fee((1 - price) + half_spread, fee_rate),
         }
     )
 
@@ -65,12 +73,12 @@ def kelly_fraction(win_probability: pd.Series, cost: pd.Series, multiplier: floa
 def plan_bets(
     markets: pd.DataFrame,
     half_spread: pd.Series,
-    fee_per_share: float,
+    fee_rate: pd.Series | float,
     threshold: float,
     kelly_multiplier: float,
 ) -> pd.DataFrame:
     """Bets placed at the snapshot, with side, cost per share and Kelly fraction."""
-    costs = buy_prices(markets["price_last"], half_spread, fee_per_share)
+    costs = buy_prices(markets["price_last"], half_spread, fee_rate)
     decisions = choose_bets(markets["probability"], costs, threshold)
     bets = pd.concat([markets[BET_COLUMNS], decisions], axis=1)
     bets = bets[bets["side"] != "none"].copy()
@@ -81,12 +89,12 @@ def plan_bets(
 def reference_bets(
     markets: pd.DataFrame,
     half_spread: pd.Series,
-    fee_per_share: float,
+    fee_rate: pd.Series | float,
     buy_favorite: bool,
     stake_fraction: float,
 ) -> pd.DataFrame:
     """Always the favorite (side priced at 0.5 or more) or always the longshot, on every market."""
-    costs = buy_prices(markets["price_last"], half_spread, fee_per_share)
+    costs = buy_prices(markets["price_last"], half_spread, fee_rate)
     buy_yes = (markets["price_last"] >= 0.5) == buy_favorite
     bets = markets[BET_COLUMNS].copy()
     bets["side"] = buy_yes.map({True: "yes", False: "no"})
@@ -221,7 +229,7 @@ def plot_backtest(
 def load_test_markets(snapshots: pd.DataFrame, spec: ModelSpec) -> pd.DataFrame:
     folds = monthly_folds(snapshots, config.MIN_TRAIN_MARKETS)
     predictions = walk_forward_predictions(folds, spec)
-    timing = snapshots[["market_id", "snapshot_ts", "close_ts", "spread_est"]]
+    timing = snapshots[["market_id", "snapshot_ts", "close_ts", "spread_est", "fee_rate"]]
     markets = predictions.merge(timing, on="market_id", how="inner", validate="one_to_one")
     if len(markets) != len(predictions):
         raise ValueError("some predicted markets are missing from the snapshot table")
@@ -255,31 +263,36 @@ def markets_by_period(
 
 
 def strategy_bets(
-    markets_by_model: dict[str, pd.DataFrame], spread_multiplier: float, fee_per_share: float
+    markets_by_model: dict[str, pd.DataFrame], spread_multiplier: float, fee_multiplier: float
 ) -> dict[str, pd.DataFrame]:
     """Each model's bets, then those of the naive references, under the same costs."""
     bets = {}
     for name, markets in markets_by_model.items():
         half_spread = half_spreads(markets["spread_est"], config.MIN_SPREAD) * spread_multiplier
         bets[name] = plan_bets(
-            markets, half_spread, fee_per_share, config.BET_THRESHOLD, config.KELLY_FRACTION
+            markets,
+            half_spread,
+            markets["fee_rate"] * fee_multiplier,
+            config.BET_THRESHOLD,
+            config.KELLY_FRACTION,
         )
     # The references ignore the model: any model's table gives the same markets and prices.
     markets = next(iter(markets_by_model.values()))
     half_spread = half_spreads(markets["spread_est"], config.MIN_SPREAD) * spread_multiplier
+    fee_rate = markets["fee_rate"] * fee_multiplier
     bets["Toujours le favori"] = reference_bets(
-        markets, half_spread, fee_per_share, True, config.REFERENCE_STAKE_FRACTION
+        markets, half_spread, fee_rate, True, config.REFERENCE_STAKE_FRACTION
     )
     bets["Toujours le longshot"] = reference_bets(
-        markets, half_spread, fee_per_share, False, config.REFERENCE_STAKE_FRACTION
+        markets, half_spread, fee_rate, False, config.REFERENCE_STAKE_FRACTION
     )
     return bets
 
 
 def main() -> None:
-    snapshots = tradable_markets(pd.read_parquet(config.dataset_path(full=True)))
+    snapshots = tradable_markets_with_fees()
     markets_by_model = load_test_markets_by_model(snapshots)
-    scenarios = {"Avant coûts": (0.0, 0.0), "Après coûts": (1.0, config.FEE_PER_SHARE)}
+    scenarios = {"Avant coûts": (0.0, 0.0), "Après coûts": (1.0, 1.0)}
     fixed_rows = []
     kelly_rows = []
     profits = {}
@@ -287,9 +300,9 @@ def main() -> None:
     for period, period_markets in markets_by_period(markets_by_model).items():
         print(f"{period}: {len(next(iter(period_markets.values())))} test markets")
         profits[period] = {}
-        for scenario, (spread_multiplier, fee_per_share) in scenarios.items():
+        for scenario, (spread_multiplier, fee_multiplier) in scenarios.items():
             profits[period][scenario] = {}
-            bets_by_strategy = strategy_bets(period_markets, spread_multiplier, fee_per_share)
+            bets_by_strategy = strategy_bets(period_markets, spread_multiplier, fee_multiplier)
             for strategy, bets in bets_by_strategy.items():
                 ledger = fixed_stake_ledger(bets, config.FIXED_STAKE_USD)
                 profits[period][scenario][strategy] = cumulative_profit(ledger)

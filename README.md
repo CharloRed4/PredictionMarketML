@@ -84,6 +84,8 @@ uv run python -m polymarket_ml.snapshots --full   # tous les marchés (~1 min)
 
 Sortie : `data/processed/dataset.parquet`, colonnes décrites dans `AGENTS.md` (contrat de la table d'instantanés).
 
+Exploration des données (`figures/eda.pdf`) : ouvrir `notebooks/eda.ipynb` avec `uv run jupyter lab`.
+
 Courbes de calibration du marché brut (question 1), globale puis par volume des 7 jours avant
 l'instantané, par catégorie (instantanés avant le 2026-04-28) et par type de marché :
 
@@ -120,6 +122,14 @@ Le dernier tableau compare tous les modèles au prix brut du marché (#28) (moin
 uv run python -m polymarket_ml.models
 ```
 
+Frais réels (#61), à télécharger une fois avant le backtest : le type de frais de chaque marché vient de l'API Gamma
+de Polymarket (environ 160 appels, gardés dans `data/raw/market_fee_types.parquet`) ; les taux officiels sont dans
+`config.py` :
+
+```bash
+uv run python -m polymarket_ml.fees
+```
+
 Backtest de chaque modèle sur les mois de test (acheter OUI, acheter NON ou ne rien faire,
 Kelly fractionnel, capital immobilisé jusqu'à la fermeture), comparé à deux références naïves (toujours le
 favori, toujours le longshot). Deux tableaux (#60) :
@@ -146,6 +156,15 @@ puis le capital composé après coûts ; écrit `figures/sensitivity.pdf` (envir
 uv run python -m polymarket_ml.sensitivity
 ```
 
+Importance des variables et résultats par catégorie (#37) ; écrit `figures/feature_importance.pdf` et
+`figures/category_gap.pdf` (environ une minute) :
+
+```bash
+uv run python -m polymarket_ml.analysis
+```
+
+Les conclusions du projet, avec les chiffres à citer, sont dans `docs/conclusion.md`.
+
 Les critères de filtrage sont décrits dans `AGENTS.md` (section Données) et paramétrés dans
 `src/polymarket_ml/config.py`.
 
@@ -167,6 +186,7 @@ Après un `git pull` qui modifie les dépendances, relancez `uv sync`.
 ├── data/              # données brutes / intermédiaires (non versionnées)
 ├── docs/
 ├── figures/           # graphiques générés
+├── notebooks/         # exploration des données
 ├── src/polymarket_ml/ # code du package
 ├── tests/             # tests pytest
 ├── AGENTS.md          # règles et contexte pour les agents IA (CLAUDE.md y renvoie)

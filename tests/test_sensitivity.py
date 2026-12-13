@@ -21,6 +21,7 @@ def markets(prices: list[float], probabilities: list[float], outcomes: list[int]
             "close_ts": pd.Timestamp("2026-02-10", tz="UTC"),
             "price_last": prices,
             "spread_est": 0.02,
+            "fee_rate": 0.0,
             "probability": probabilities,
             "y": outcomes,
         }
@@ -66,7 +67,7 @@ def test_given_equal_capital_for_two_thresholds_when_choosing_then_keeps_the_lar
 def test_given_bet_on_estimated_spread_when_paying_twice_the_spread_then_only_cost_changes():
     # Half-spread 0.01: YES decided at 0.30 + 0.01 = 0.31, paid 0.30 + 2 x 0.01 = 0.32.
     test = markets([0.30], [0.60], [1])
-    bets = model_bets(test, threshold=0.0, spread_multiplier=1.0, fee_per_share=0.0)
+    bets = model_bets(test, threshold=0.0, spread_multiplier=1.0, fee_multiplier=0.0)
 
     repriced = pay_spread_multiple(bets, test, spread_multiplier=2.0)
 

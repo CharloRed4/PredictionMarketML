@@ -67,8 +67,28 @@ MIN_RECENT_VOLUME_USD = 1_000.0
 # Decided in #58: one test month is full of tennis "Completed Match" markets whose snapshot falls at
 # the start of the match. They are kept, but pooled results are also given without that month.
 ATYPICAL_TEST_MONTH = "2026-09"
-# Polymarket charges no fee on most markets: the cost is the half-spread (sensitivity in #36).
-FEE_PER_SHARE = 0.0
+# Decided in #61: taker fee per share = rate * p * (1 - p), p being the price paid. Fees cover
+# most categories since 2026-03-30; earlier ones (some crypto and sports markets) are ignored.
+FEES_START_DATE = "2026-03-30"
+GAMMA_MARKETS_URL = "https://gamma-api.polymarket.com/markets"
+GAMMA_BATCH_SIZE = 50
+RAW_FEE_TYPES_PATH = RAW_DIR / "market_fee_types.parquet"
+# Official rates before the 2026-11-20 change, which is after our last market. The API now returns
+# the new rates, so only the fee type is taken from it. Sports: v2 until 2026-07-10, then v3.
+TAKER_FEE_RATES = {
+    "crypto_fees_v2": 0.07,
+    "culture_fees": 0.05,
+    "economics_fees": 0.05,
+    "finance_prices_fees": 0.04,
+    "general_fees": 0.05,
+    "mentions_fees": 0.04,
+    "politics_fees": 0.04,
+    "sports_fees_v2": 0.03,
+    "sports_fees_v3": 0.05,
+    "tech_fees": 0.04,
+    "weather_fees": 0.05,
+    "zero_fees": 0.0,
+}
 # Minimum expected gain per share to bet; provisional, to be tuned on validation months (#36).
 BET_THRESHOLD = 0.02
 KELLY_FRACTION = 0.25
@@ -87,6 +107,8 @@ THRESHOLD_GRID = (0.0, 0.01, 0.02, 0.03, 0.05, 0.075, 0.1, 0.15, 0.2)
 # Spread hypotheses: the half-spread paid is multiplied by each factor (0 = no spread); decisions
 # still use the estimated spread.
 SPREAD_MULTIPLIERS = (0.0, 0.5, 1.0, 1.5, 2.0)
+# Shuffles of each feature averaged in the permutation importance (#37).
+IMPORTANCE_REPEATS = 5
 
 
 def dataset_path(full: bool) -> Path:

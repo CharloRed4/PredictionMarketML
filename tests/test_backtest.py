@@ -27,7 +27,7 @@ def bet(market_id: str, opened: str, closed: str, side: str, y: int, cost: float
 
 
 def test_given_price_and_spread_when_pricing_then_both_sides_pay_the_half_spread():
-    costs = buy_prices(pd.Series([0.30]), pd.Series([0.02]), fee_per_share=0.0)
+    costs = buy_prices(pd.Series([0.30]), pd.Series([0.02]), fee_rate=0.0)
 
     assert costs["cost_yes"].iloc[0] == pytest.approx(0.32)
     assert costs["cost_no"].iloc[0] == pytest.approx(0.72)
@@ -228,3 +228,11 @@ def test_given_fixed_stake_when_betting_then_profit_matches_hand_computation():
     # a pays 10 / 0.5 = 20. b is resolved first and loses its 10.
     assert ledger["payout_usd"].tolist() == pytest.approx([20.0, 0.0])
     assert cumulative_profit(ledger).tolist() == pytest.approx([-10.0, 0.0])
+
+
+def test_given_taker_fee_when_pricing_then_fee_applies_to_the_price_paid():
+    costs = buy_prices(pd.Series([0.30]), pd.Series([0.02]), fee_rate=pd.Series([0.05]))
+
+    # YES: 0.32 + 0.05 x 0.32 x 0.68. NO: 0.72 + 0.05 x 0.72 x 0.28.
+    assert costs["cost_yes"].iloc[0] == pytest.approx(0.33088)
+    assert costs["cost_no"].iloc[0] == pytest.approx(0.73008)
