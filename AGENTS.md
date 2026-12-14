@@ -51,10 +51,11 @@ Existe réellement :
 ├── tests/test_backtest.py          # prix d'achat, décision, Kelly, capital, références à la main ; anti-fuite
 ├── tests/test_fees.py              # frais nuls avant le 2026-03-30 ; marché absent du cache
 ├── tests/test_analysis.py          # importance et écart de Brier calculés à la main
-└── tests/test_sensitivity.py       # choix du seuil sur la validation ; marchés pas encore fermés exclus
+├── tests/test_sensitivity.py       # choix du seuil sur la validation ; marchés pas encore fermés exclus
+└── poster/affiche.pptx, affiche.pdf  # affiche A1 portrait (594 × 841 mm), modifiée à la main dans PowerPoint ; PDF exporté
 ```
 
-Prévu, pas encore créé : `poster/`. Vérifier qu'un élément existe avant de l'utiliser.
+Vérifier qu'un élément existe avant de l'utiliser.
 
 Dépendances installées : duckdb, huggingface-hub, pandas, pyarrow, requests, matplotlib, tqdm, jupyter, scikit-learn.
 Dev (groupe `dev`) : ruff, pytest.
